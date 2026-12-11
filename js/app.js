@@ -241,6 +241,25 @@ window.addEventListener('hashchange', async (ev) => {
   if (esRegistrar(ev.oldURL) && !preguntandoDescarte) cancelarPreguntas();
   mostrarRuta();
 });
+// Sin rebote: en iPhone, una pantalla que cabe entera no se debería poder arrastrar.
+// Solo se frena cuando lo que se toca no está dentro de algo que se desplace (una lista, una tabla ancha)
+function sinRebote() {
+  const seDesplaza = (nodo) => {
+    for (let n = nodo; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      const e = getComputedStyle(n);
+      if (/(auto|scroll)/.test(e.overflowY) && n.scrollHeight > n.clientHeight + 1) return true;
+      if (/(auto|scroll)/.test(e.overflowX) && n.scrollWidth > n.clientWidth + 1) return true;
+    }
+    return false;
+  };
+  document.addEventListener('touchmove', (ev) => {
+    if (ev.touches.length !== 1 || !ev.cancelable) return;
+    if (document.documentElement.scrollHeight > window.innerHeight + 1) return; // la pantalla sí se desplaza
+    if (seDesplaza(ev.target)) return;
+    ev.preventDefault();
+  }, { passive: false });
+}
+sinRebote();
 pedirPersistencia();
 iniciarRespaldoAutomatico();
 // Para abrir la app sin señal (solo con https o en tu computador)

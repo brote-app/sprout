@@ -306,21 +306,31 @@ function formMeta(datos, hoyF, recargar) {
 
 // ---------- La compra de «Ver cuánto y por qué» ----------
 
+// «antes → después»; si no cambia, solo el valor
+const antesDespues = (antes, despues) => (antes === despues ? clp(antes) : `${clp(antes)} → ${clp(despues)}`);
+
 // r: lo que devuelve consultarCompra
-function detalleDeCompra(r) {
+export function detalleDeCompra(r) {
   const pocoMargen = r.frases.includes(FRASES_COMPRA.pocoMargen);
   const dePresupuesto = r.categoria.tipo_default === 'cotidiano';
-  const despues = r.libreDespues === r.libre ? clp(r.libre) : `${clp(r.libre)} → ${clp(r.libreDespues)}`;
+  // En una categoría de presupuesto, lo libre solo entra si la compra se pasa del presupuesto
+  // o si una de las frases habla de lo libre; en una categoría libre, siempre
+  const muestraLibre = !dePresupuesto || r.sinCubrir > 0 || pocoMargen || r.frases.includes(FRASES_COMPRA.apretado);
+  // Con «no» porque la compra supera la plata disponible, lo libre y el presupuesto no explican el «no»
+  const superaDisponible = r.respuesta === 'no' && r.monto > r.disponible;
   return el('section', { class: 'tarjeta bloque-plata compra-consultada' },
     el('h2', { class: 'titulo-grupo' }, 'Compra consultada'),
     linea(r.categoria.nombre, clp(r.monto)),
     cajaRespuesta(r),
     el('div', { class: 'cuenta-calculo' }, ...[
-      // Si la categoría no es de presupuesto, esas dos líneas no dicen nada
+      // Si la categoría no es de presupuesto, esas líneas no dicen nada
       dePresupuesto && linea('Lo cubre el presupuesto', clp(r.cubre)),
       dePresupuesto && linea('No lo cubre el presupuesto', clp(r.sinCubrir)),
+      dePresupuesto && linea('Presupuesto restante', antesDespues(r.presupuestoQueda, r.presupuestoDespues)),
       // Con «no», lo libre de después es hipotético
-      linea(r.respuesta === 'no' && r.sinCubrir > 0 ? 'Libre, si se hiciera' : 'Libre', despues),
+      muestraLibre && linea(r.respuesta === 'no' && r.sinCubrir > 0 ? 'Libre, si se hiciera' : 'Libre',
+        antesDespues(r.libre, r.libreDespues)),
+      superaDisponible && linea('Disponible, si se hiciera', antesDespues(r.disponible, r.disponibleDespues)),
       pocoMargen && linea('Lo libre más alto de este plan', clp(r.libreMaximo)),
       // L − e es entero: quedar bajo τ es lo mismo que quedar bajo su techo
       pocoMargen && linea(`Poco margen: menos del ${r.porcentaje} % de eso`, clp(Math.ceil(r.umbral))),

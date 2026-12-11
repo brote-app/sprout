@@ -3,6 +3,7 @@ import { MAS_USADAS, masUsadas } from '../componentes/categorias.js';
 import { el, clp, hoy, parseMonto, esMonto, errorDeMonto, mostrarErrores } from '../ui.js';
 import { cargarDatos } from '../db.js';
 import { avisoDeDrive, intentar } from '../respaldo-drive.js';
+import { leerBorrador } from '../borrador-registrar.js';
 import * as calc from '../calc.js';
 import { libreMaximo } from '../historial.js';
 import { inputMiles, fechaCorta } from './primer-uso.js';
@@ -218,6 +219,11 @@ export function consultarCompra(datos, { monto, categoriaId }, hoyF = hoy()) {
     monto,
     categoria,
     cubre: monto - r.sinCubrir, // min(x, r_c)
+    // Para mostrar «antes → después» en «Ver cuánto y por qué»
+    presupuestoQueda: x.presupuestoQueda,
+    presupuestoDespues: x.presupuestoQueda - (monto - r.sinCubrir),
+    disponible: x.disponible,
+    disponibleDespues: x.disponible - monto,
     libreMaximo: maximo.maximo,
     porcentaje,
     // Solo se avisa si «poco margen» podía aparecer: no es «no», p > 0 y L − e ≥ 0
@@ -278,6 +284,15 @@ function bloqueCumpleanos(cumples) {
   }, el('span', {}, `${primero} y ${resto.length} más`), flecha);
   return el('div', { class: 'tarjeta aviso-inicio' }, boton, lista);
 }
+
+// Lo que quedó a medias en Registrar (el borrador dura 24 horas). Sin esto, al abrir la app en Inicio parece que se perdió
+export function avisoDeBorrador(borrador) {
+  if (!borrador) return null;
+  return borrador.tipo === 'ingreso' ? 'Tienes un ingreso a medias' : 'Tienes un gasto a medias';
+}
+
+const bloqueBorrador = (texto) => texto && el('a', { href: '#/registrar', class: 'tarjeta aviso-inicio linea-aviso' },
+  el('strong', {}, texto), chevron());
 
 const bloqueCierre = (texto) => texto && el('a', { href: '#/cierre', class: 'tarjeta aviso-inicio linea-aviso' },
   el('strong', {}, texto), chevron());
@@ -368,6 +383,7 @@ export async function renderInicioPlan(c) {
         el('a', { href: '#/clases', class: 'enlace' }, 'Clases ›')),
       bloqueCumpleanos(cumpleanosDeInicio(d, hoyF)),
       cierre && bloqueCierre(avisoDeCierre(cierre, hoyF)),
+      bloqueBorrador(avisoDeBorrador(leerBorrador())),
       bloqueDrive(avisoDeDrive(d), async () => {
         await intentar();
         dibujarDatos();

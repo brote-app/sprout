@@ -169,6 +169,12 @@ function fila(m, d) {
     monto = meDio ? `+${clp(m.monto)}` : `−${clp(m.monto)}`;
   }
 
+  // La cuenta va primero, en texto, para ver de un vistazo con cuál se hizo cada movimiento
+  // (transferencias, ajustes, préstamos y clases ya la dicen en su propia línea)
+  if ((m.tipo === 'gasto' || m.tipo === 'ingreso' || m.tipo === 'pago_persona') && !m.clase && !m.compensacion &&
+      m.monto !== 0 && cuenta(m.cuenta_id)) {
+    detalles.push(cuenta(m.cuenta_id));
+  }
   if (m.tipo === 'gasto') {
     if (m.pagado_por_persona_id) detalles.push(`pagó ${persona(m.pagado_por_persona_id)}`);
     const para = [

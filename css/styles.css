@@ -90,6 +90,12 @@
   box-sizing: border-box;
 }
 
+/* Sin rebote al llegar al borde: que se sienta app y no página web */
+html,
+body {
+  overscroll-behavior-y: none;
+}
+
 body {
   margin: 0;
   font-family: var(--fuente);
@@ -3959,4 +3965,15 @@ body:has(#app > .inicio)::before {
 .version-app {
   margin-block: var(--esp-4);
   text-align: center;
+}
+
+/* Fechas: en iPhone el campo de fecha puede salirse de su tarjeta; así se queda dentro */
+.campo > input[type='date'] {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 3rem;
+  text-align: left;
+  -webkit-appearance: none;
+  appearance: none;
 }
