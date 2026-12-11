@@ -1,0 +1,15 @@
+# Copias de respaldo del código: no se suben (pueden tener datos o versiones antiguas)
+*.zip
+
+# Respaldos exportados de la app y notas del proyecto: pueden tener datos reales
+sprout-respaldo-*.json
+sprout-estado-*.md
+
+# Pruebas: no se publican (la página de pruebas pide un permiso que una página pública no debería tener)
+tests/
+tests.html
+
+# Archivos que crea el sistema operativo
+.DS_Store
+Thumbs.db
+desktop.ini
