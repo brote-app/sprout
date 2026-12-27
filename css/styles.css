@@ -1,25 +1,17 @@
-/* Letras dentro de la app (carpeta fuentes/): Quicksand para títulos y montos, Mulish para el texto */
+/* Letras dentro de la app (carpeta fuentes/): Manrope para todo */
 @font-face {
-  font-family: 'Quicksand';
+  font-family: 'Manrope';
   font-style: normal;
-  font-weight: 300 700;
+  font-weight: 200 800;
   font-display: swap;
-  src: url('../fuentes/quicksand-latin-wght-normal.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'Mulish';
-  font-style: normal;
-  font-weight: 200 1000;
-  font-display: swap;
-  src: url('../fuentes/mulish-latin-wght-normal.woff2') format('woff2');
+  src: url('../fuentes/manrope-latin-wght-normal.woff2') format('woff2');
 }
 
 /* =========================================================
    Variables de diseño (tokens)
    Identidad "Sprout · nubes brote" (diseñada en Claude Design):
    cielo verde hoja con nubes, verde suave, rosado cerezo,
-   Quicksand para títulos y montos, Mulish para el texto.
+   Manrope para todo.
    ========================================================= */
 
 :root {
@@ -36,14 +28,14 @@
   /* Texto */
   --color-texto: #2e3a2a;
   --color-texto-suave: #5a6355;
-  --color-enlace: #3b6f30;            /* 5:1 sobre el cielo (antes #47803a, 4:1) */
+  --color-enlace: #2b731c;            /* 5:1 sobre el cielo */
 
   /* Verde brote */
   --color-brote: #6aa85c;            /* barra de avance, íconos */
-  --color-hoja: #e4f1da;             /* fondos verdes suaves */
-  --color-acento: #9fd08d;           /* botón principal */
+  --color-hoja: #e2f6d6;             /* fondos verdes suaves */
+  --color-acento: #8ed66b;           /* botón principal */
   --color-acento-texto: #1f3a1b;
-  --color-acento-sombra: #79ae68;
+  --color-acento-sombra: #66b344;
 
   /* Rosado cerezo */
   --color-rosa: #f2a7c3;
@@ -57,8 +49,8 @@
   --color-negativo: #b23a5e;
 
   /* Tipografía */
-  --fuente: 'Mulish', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --fuente-titulos: 'Quicksand', 'Mulish', system-ui, sans-serif;
+  --fuente: 'Manrope', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --fuente-titulos: 'Manrope', system-ui, sans-serif;
   --texto-xs: 0.8125rem;
   --texto-s: 0.875rem;
   --texto-m: 1rem;
