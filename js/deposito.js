@@ -21,17 +21,29 @@ export function deudaDe(datos, personaId, fecha, hoy) {
   return { monto: p.direccion === 'me_pago' ? p.monto : 0, error };
 }
 
+const palabras = (t) => (t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+
+// Si algo por recibir es de esa persona: porque lo dice o, si no dice de quién es, porque la nombra («Mesada Ana»)
+export function esDePersona(p, persona) {
+  if (p.persona_id) return p.persona_id === persona.id;
+  const nombre = palabras(persona.nombre);
+  const suyas = palabras(p.nombre);
+  return nombre.length > 0 && nombre.every((x) => suyas.includes(x));
+}
+
 // Lo que ese depósito podría cubrir: su deuda y lo por recibir que es de esa persona.
 // conOtros: también lo por recibir que no dice de quién es
 export function posiblesDe(datos, personaId, fecha, hoy, conOtros = false) {
   const { monto, error } = deudaDe(datos, personaId, fecha, hoy);
+  const persona = datos.personas.find((p) => p.id === personaId);
+  const suyo = (p) => Boolean(persona) && esDePersona(p, persona);
   const esperados = datos.planificados
     .filter((p) => p.tipo === 'ingreso' && p.estado === 'pendiente' &&
-      (p.persona_id === personaId || (conOtros && !p.persona_id)))
-    .sort((a, b) => Number(b.persona_id === personaId) - Number(a.persona_id === personaId) ||
+      (suyo(p) || (conOtros && !p.persona_id)))
+    .sort((a, b) => Number(suyo(b)) - Number(suyo(a)) ||
       (a.vence ?? '9999').localeCompare(b.vence ?? '9999') || (a.orden ?? 0) - (b.orden ?? 0))
     .map((p) => ({ clave: p.id, nombre: p.nombre, vence: p.vence, monto: faltaPlanificado(datos, p) }));
-  return [...(monto > 0 && !error ? [{ clave: DEUDA, nombre: 'Lo que me debe', monto }] : []), ...esperados];
+  return [...(monto > 0 && !error ? [{ clave: DEUDA, nombre: 'Me devuelve lo que pagué', monto }] : []), ...esperados];
 }
 
 // Qué marcar de entrada. Si una combinación suma justo el depósito, esa (la de menos cosas);

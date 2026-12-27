@@ -585,15 +585,16 @@ function formIngreso(redibujar) {
 
 const personaDeposito = () => (f.quienPresto && f.quienPresto !== NUEVA ? f.quienPresto : null);
 
-// Qué puede cubrir y qué está marcado. Lo por recibir sin dueño se muestra si se pide, o si no hay nada suyo
+// Qué puede cubrir y qué está marcado. Lo por recibir que no es suyo se muestra solo si se pide
 function estadoDeposito() {
   const persona = personaDeposito();
-  const deSuyo = d.planificados.some((p) => p.tipo === 'ingreso' && p.estado === 'pendiente' && p.persona_id === persona);
-  const conOtros = f.verOtrosEsperados ?? !deSuyo;
-  const posibles = persona ? posiblesDe(d, persona, f.fecha, hoy(), conOtros) : [];
-  const hayOtros = Boolean(persona) && d.planificados.some((p) => p.tipo === 'ingreso' && p.estado === 'pendiente' && !p.persona_id);
+  const conOtros = Boolean(f.verOtrosEsperados);
+  const suyos = persona ? posiblesDe(d, persona, f.fecha, hoy()) : [];
+  const todos = persona ? posiblesDe(d, persona, f.fecha, hoy(), true) : [];
+  const posibles = conOtros ? todos : suyos;
+  const hayOtros = todos.length > suyos.length;
   const monto = parseMonto(f.monto);
-  const marcados = f.cubre ? f.cubre.filter((k) => posibles.some((x) => x.clave === k)) : proponer(posibles, monto);
+  const marcados = f.cubre ? f.cubre.filter((k) => posibles.some((x) => x.clave === k)) : proponer(suyos, monto); // lo que no es suyo, solo lo marca ella
   return { persona, posibles, marcados, monto, conOtros, hayOtros };
 }
 
@@ -608,7 +609,7 @@ function zonaCubre() {
       r.saldado > 0 && r.sigueDebiendo > 0 && el('p', { class: 'suave' }, `Todavía te debe ${clp(r.sigueDebiendo)}.`)].filter(Boolean);
   if (posibles.length === 0 && !hayOtros && lineas.length === 0) return el('div', { 'data-cubre': '', 'data-campo': 'cubre' });
   return el('section', { class: 'tarjeta filas-gasto cubre-deposito', 'data-cubre': '', 'data-campo': 'cubre' },
-    posibles.length > 0 && el('p', { class: 'etiqueta' }, 'Qué cubre'),
+    posibles.length > 0 && el('p', { class: 'etiqueta' }, '¿Por qué te pasó esta plata?'),
     posibles.map((x) => el('label', { class: 'check fila-cubre' },
       el('input', { type: 'checkbox', checked: marcados.includes(x.clave), onchange: (e) => {
         f.cubre = e.target.checked ? [...marcados, x.clave] : marcados.filter((k) => k !== x.clave);
