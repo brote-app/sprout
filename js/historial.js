@@ -187,7 +187,9 @@ function ajusteDe(estado, cambios, fecha, libreAntes, libreDespues) {
   }
   // Registrar plata que se movió. Si además paga algo anotado, la diferencia con lo anotado es un ajuste
   if (!toca('planificados') || !nuevos.some((c) => c.despues.tipo === 'gasto')) return 0;
-  const referencia = cambios.map((c) => (nuevos.includes(c) && c.despues.tipo === 'gasto'
+  // Pagar algo que ya estaba anotado para otra persona no cambia lo libre: sale la plata y queda debiéndola
+  const eraParaOtra = (c) => Boolean(estado.planificados.get(c.despues.planificado_id)?.persona_id);
+  const referencia = cambios.map((c) => (nuevos.includes(c) && c.despues.tipo === 'gasto' && !eraParaOtra(c)
     ? { ...c, despues: soloMiParte(estado, c.despues) } : c));
   return libreEn(aplicar(estado, referencia), fecha) - libreAntes;
 }

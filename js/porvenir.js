@@ -28,6 +28,7 @@ export function siguienteVez(p) {
   if (p.cuenta_destino_id) r.cuenta_destino_id = p.cuenta_destino_id;
   if (p.tipo_gasto) r.tipo_gasto = p.tipo_gasto;
   if (p.nota) r.nota = p.nota;
+  if (p.persona_id) r.persona_id = p.persona_id;
   return r;
 }
 
@@ -59,7 +60,8 @@ export function nombreSinDetalle(datos, { tipo, categoria_id, cuenta_id, cuenta_
 // Lo que se escribió como detalle ('' si el nombre es el que le puso la app)
 export const detalleEscrito = (datos, p) => (p.nombre === nombreSinDetalle(datos, p) ? '' : p.nombre);
 
-// f: { tipo, monto, nombre, categoriaId, vence, repite }. nombre puede venir vacío
+// f: { tipo, monto, nombre, categoriaId, vence, repite, personaId }. personaId: para quién se paga o de quién
+// llega (opcional). nombre puede venir vacío
 // Un gasto de una categoría de presupuesto va dentro del presupuesto; uno de libre se reserva aparte
 export function crearPorVenir(datos, f, hoy) {
   const r = {
@@ -70,6 +72,7 @@ export function crearPorVenir(datos, f, hoy) {
     r.cuenta_id = cuentaPropuesta(datos, f.categoriaId);
     r.tipo_gasto = marcaDe(datos, f.categoriaId);
   }
+  if (f.personaId) r.persona_id = f.personaId;
   if (f.vence) r.vence = f.vence;
   if (f.vence && f.repite) {
     r.cada_mes = true;
@@ -178,6 +181,8 @@ export function editarPorVenir(datos, p, f, { soloEstaVez = false } = {}) {
   const r = {
     ...p, nombre: f.nombre.trim() || nombreSinDetalle(datos, { tipo: p.tipo, categoria_id: f.categoriaId }), categoria_id: f.categoriaId, monto_estimado: f.monto,
     vence: f.vence || undefined, mes: f.vence ? mesDe(f.vence) : p.mes,
+    // Quien no lo manda (el cierre) no lo cambia
+    ...('personaId' in f && { persona_id: f.personaId || undefined }),
   };
   if (r.tipo === 'gasto' && f.categoriaId !== p.categoria_id) {
     r.cuenta_id = cuentaPropuesta(datos, f.categoriaId);

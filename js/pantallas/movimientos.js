@@ -1,16 +1,19 @@
 import { chevron } from '../ui.js';
-import { el, clp, hoy, MESES, selector, botonMontos } from '../ui.js';
-import { cargarDatos } from '../db.js';
+import { el, clp, hoy, MESES, selector, botonMontos, preguntar, mostrarAviso, dejarAvisoPendiente, traducirError } from '../ui.js';
+import { cargarDatos, aplicarCambios } from '../db.js';
 import { mesDe, mesSiguiente, mesAnterior, miParte, MES_INICIO } from '../calc.js';
 import { ingresosPorClases } from '../clases.js';
-import { detalleEscrito } from '../porvenir.js';
+import { detalleEscrito, inverso } from '../porvenir.js';
+import { sePuedeCobrar, cambiosParaPersona } from '../deposito.js';
+import { revisarAntesDeGuardar } from '../libro.js';
+import { confirmarCambios } from '../componentes/antes-de-guardar.js';
 import { fechaCorta } from './primer-uso.js';
 
 const DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const NOMBRES_TIPO = {
   gasto: 'Gasto', ingreso: 'Ingreso', transferencia: 'Transferencia', ajuste: 'Ajuste', pago_persona: 'Saldar',
-  prestamo: 'Préstamo recibido',
+  prestamo: 'Me pasaron plata',
 };
 
 // Se mantiene mientras navegas (al volver de editar sigues en el mismo mes y con los mismos filtros)
@@ -19,6 +22,7 @@ const estado = {
   abiertoFiltros: false,
   filtros: { cuenta: '', categoria: '', tipo: '', persona: '', texto: '' },
   dias: {}, // fecha → true/false: lo que abriste o cerraste a mano (sin eso, solo hoy y ayer parten abiertos)
+  elegidos: null, // «Seleccionar»: ids marcados. null: no se está seleccionando
   scroll: null, // al abrir un movimiento para editarlo: dónde estabas, para volver ahí
 };
 
@@ -32,6 +36,7 @@ export function filtrarPorCuenta(id) {
 // Si te vas a otra pantalla que no sea la de editar, ya no hay a dónde volver
 window.addEventListener('hashchange', () => {
   if (location.hash !== '#/movimientos' && !location.hash.startsWith('#/editar')) estado.scroll = null;
+  estado.elegidos = null;
 });
 
 // Antes del 1 de diciembre la app simula que hoy es el 1 (vista previa)
@@ -130,7 +135,8 @@ function pasaFiltros(m, d) {
 
 // ---------- Una fila de la lista ----------
 
-function fila(m, d) {
+// alElegir: se está seleccionando. Se llama al marcar o desmarcar
+function fila(m, d, alElegir = null) {
   const cuenta = (id) => d.cuentas.find((c) => c.id === id)?.nombre ?? '';
   const persona = (id) => d.personas.find((p) => p.id === id)?.nombre ?? '';
   const cat = d.categorias.find((c) => c.id === m.categoria_id);
@@ -155,9 +161,9 @@ function fila(m, d) {
     monto = m.monto < 0 ? clp(m.monto) : `+${clp(m.monto)}`;
   } else if (m.tipo === 'prestamo') {
     icono = el('span', { class: 'simbolo' }, '↙');
-    titulo = `Préstamo de ${persona(m.persona_id)}`;
+    titulo = `${persona(m.persona_id)} me pasó plata`;
     monto = `+${clp(m.monto)}`;
-    detalles.push(cuenta(m.cuenta_id), 'lo debes devolver');
+    detalles.push(cuenta(m.cuenta_id), 'queda a su favor');
   } else if (m.monto === 0) {
     icono = el('span', { class: 'simbolo' }, '↔');
     titulo = `Compensación con ${persona(m.persona_id)}`;
@@ -204,6 +210,19 @@ function fila(m, d) {
 
   const entra = (m.tipo === 'ingreso' && !m.compensacion) || m.tipo === 'prestamo' ||
     (m.tipo === 'pago_persona' && m.direccion === 'me_pago');
+
+  if (alElegir) {
+    const se = sePuedeCobrar(m);
+    return el(se ? 'label' : 'div', { class: se ? 'fila-mov' : 'fila-mov no-elegible' },
+      el('input', { type: 'checkbox', disabled: !se, checked: estado.elegidos.has(m.id), onchange: (e) => {
+        if (e.target.checked) estado.elegidos.add(m.id);
+        else estado.elegidos.delete(m.id);
+        alElegir();
+      } }),
+      el('span', { class: 'texto-mov' }, el('span', {}, titulo),
+        detalles.length > 0 && el('span', { class: 'suave detalle' }, detalles.join(' · '))),
+      el('span', { class: 'monto-mov' }, monto));
+  }
 
   const href = m.clase ? `#/clases/editar/${m.clase.id}` : `#/editar/${m.id}`;
   return el('a', { href, class: 'fila-mov', onclick: () => { estado.scroll = window.scrollY; } },
@@ -264,6 +283,45 @@ function seccionFiltros(d, redibujar, pintarLista) {
   );
 }
 
+// ---------- Seleccionar: «eran para…» ----------
+
+async function eranPara(d) {
+  const personaId = await preguntar('¿Para quién eran?', [...d.personas]
+    .sort((a, b) => Number(b.guardada) - Number(a.guardada) || a.nombre.localeCompare(b.nombre, 'es'))
+    .map((p) => ({ valor: p.id, texto: p.nombre })));
+  if (!personaId) return;
+  const nombre = d.personas.find((p) => p.id === personaId).nombre;
+  const recargar = () => window.dispatchEvent(new Event('hashchange'));
+  try {
+    const datos = await cargarDatos();
+    const gastos = datos.movimientos.filter((m) => estado.elegidos?.has(m.id) && sePuedeCobrar(m));
+    if (gastos.length === 0) return;
+    let cambios = cambiosParaPersona(gastos, personaId);
+    let revision = revisarAntesDeGuardar(datos, cambios);
+    if (revision.errores.length > 0) {
+      cambios = cambiosParaPersona(gastos, personaId, true);
+      revision = revisarAntesDeGuardar(datos, cambios);
+    }
+    if (revision.errores.length > 0) throw Object.assign(new Error(revision.errores[0]), { errores: revision.errores });
+    const final = await confirmarCambios(datos, cambios, { avisos: [revision.aviso] });
+    if (!final) return;
+    await aplicarCambios(final);
+    const volver = inverso(datos, final);
+    const total = gastos.reduce((s, m) => s + m.monto, 0);
+    dejarAvisoPendiente(`${nombre} te debe ${clp(total)} por ${gastos.length === 1 ? 'ese gasto' : `esos ${gastos.length} gastos`}`, async () => {
+      try {
+        await aplicarCambios(volver, { deshacer: true });
+        recargar();
+      } catch (e) {
+        mostrarAviso(`No se pudo deshacer: ${traducirError(e.errores?.[0] ?? e.message)}`);
+      }
+    });
+    recargar();
+  } catch (e) {
+    mostrarAviso(`No se guardó: ${traducirError(e.errores?.[0] ?? e.message)}`);
+  }
+}
+
 // ---------- Pantalla ----------
 
 export async function renderMovimientos(c) {
@@ -288,7 +346,7 @@ export async function renderMovimientos(c) {
       // Agrupar por día, lo más reciente arriba
       const dias = [...new Set(filtrados.map((m) => m.fecha))].sort().reverse();
       // Cada día se puede plegar; hoy y ayer parten abiertos. Si buscas o filtras, todo queda abierto.
-      const plegable = !Object.values(estado.filtros).some((v) => String(v).trim());
+      const plegable = !estado.elegidos && !Object.values(estado.filtros).some((v) => String(v).trim());
       const ayer = fechaDeAyer();
 
       const vacio = delMes.length === 0
@@ -327,12 +385,24 @@ export async function renderMovimientos(c) {
                   }, nombreDia(dia), chevron(abierto))
                   : nombreDia(dia)),
                 resumen && el('span', { class: 'suave total-dia' }, resumen)),
-              abierto && el('div', { class: 'lista' }, delDia.map((m) => fila(m, d))),
+              abierto && el('div', { class: 'lista' }, delDia.map((m) => fila(m, d, estado.elegidos && pintarBarra))),
             );
           }),
       ].flat().filter(Boolean));
     }
 
+    // Lo elegido y qué hacer con eso
+    const barra = el('div', { class: 'barra-elegidos', hidden: !estado.elegidos });
+    function pintarBarra() {
+      if (!estado.elegidos) return;
+      const elegidos = d.movimientos.filter((m) => estado.elegidos.has(m.id));
+      const total = elegidos.reduce((s, m) => s + m.monto, 0);
+      barra.replaceChildren(
+        el('span', { 'aria-live': 'polite' }, elegidos.length === 0 ? 'Marca los gastos'
+          : `${elegidos.length === 1 ? '1 gasto' : `${elegidos.length} gastos`} · ${clp(total)}`),
+        el('button', { type: 'button', class: 'boton', disabled: elegidos.length === 0, onclick: () => eranPara(d) }, 'Eran para…'));
+    }
+    pintarBarra();
     pintarLista();
 
     c.replaceChildren(...[
@@ -351,9 +421,13 @@ export async function renderMovimientos(c) {
           onclick: () => { estado.mes = mesSiguiente(estado.mes); dibujar(); },
         }, chevron()),
       ),
-      botonMontos(),
+      el('div', { class: 'acciones-movimientos' }, botonMontos(),
+        el('button', { type: 'button', class: 'enlace',
+          onclick: () => { estado.elegidos = estado.elegidos ? null : new Set(); dibujar(); } },
+        estado.elegidos ? 'Cancelar' : 'Seleccionar')),
       seccionFiltros(d, dibujar, pintarLista),
       zonaLista,
+      barra,
     ].filter(Boolean));
   }
 

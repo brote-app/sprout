@@ -3991,6 +3991,11 @@ body:has(#app > .inicio)::before {
   border-bottom: 1px solid var(--color-borde);
 }
 
+/* El menú vuelve al terminar de escribir */
+.escribiendo-ideas #barra {
+  visibility: hidden;
+}
+
 .barra-ideas[hidden] {
   display: none;
 }
@@ -4000,72 +4005,164 @@ body:has(#app > .inicio)::before {
   padding: 0 var(--esp-4);
 }
 
-.copia-ideas {
-  position: absolute;
-  top: 0;
-  left: 0;
-  visibility: hidden;
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
-}
-
 .hoja-ideas {
   min-height: 55vh;
   padding: var(--esp-3);
-  cursor: text;
-}
-
-.hoja-ideas textarea {
-  display: block;
-  padding: var(--esp-1) 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
   line-height: 1.5;
-  resize: none;
-  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
-.hoja-ideas textarea:focus,
-.hoja-ideas textarea:focus-visible {
+.hoja-ideas:focus,
+.hoja-ideas:focus-visible {
   outline: none;
-  box-shadow: none;
 }
 
-.hoja-ideas .idea-titulo {
+.hoja-ideas.vacia {
+  position: relative;
+}
+
+.hoja-ideas.vacia:not(:focus)::before {
+  content: attr(data-ejemplo);
+  position: absolute;
+  color: var(--color-texto-suave);
+}
+
+.hoja-ideas .linea {
+  position: relative;
+  padding-block: 2px;
+}
+
+.hoja-ideas .linea[data-tipo='titulo'] {
   margin-top: var(--esp-2);
-  font-family: var(--fuente-titulos, inherit);
+  font-family: var(--fuente-titulos);
   font-size: var(--texto-l);
   font-weight: 700;
 }
 
-.idea-tarea {
-  display: grid;
-  grid-template-columns: 2.25rem minmax(0, 1fr);
-  align-items: start;
+/* La casilla se dibuja aquí; tocar esa zona la marca (ideas.js) */
+.hoja-ideas .linea[data-tipo='tarea'] {
+  padding: 5px 0 5px 36px;
 }
 
-.hoja-ideas .idea-titulo,
-.hoja-ideas .idea-tarea textarea {
-  scroll-margin: 16px 0 110px;
-}
-
-/* La zona para el dedo es más grande que la casilla */
-.marca-idea {
-  display: flex;
-  align-items: center;
-  height: 34px;
-  cursor: pointer;
-}
-
-.marca-idea input[type='checkbox'] {
+.hoja-ideas .linea[data-tipo='tarea']::before {
+  content: '';
+  position: absolute;
+  top: 6px;
+  left: 0;
   width: 22px;
   height: 22px;
+  border: 1.5px solid var(--color-borde-campo);
+  border-radius: 6px;
+  background: var(--color-fondo);
+}
+
+.hoja-ideas .linea[data-hecha] {
+  color: var(--color-texto-suave);
+  text-decoration: line-through;
+}
+
+.hoja-ideas .linea[data-hecha]::before {
+  border-color: var(--color-brote);
+  background: var(--color-brote);
+}
+
+.hoja-ideas .linea[data-hecha]::after {
+  content: '';
+  position: absolute;
+  top: 10px;
+  left: 8px;
+  width: 5px;
+  height: 10px;
+  border: solid var(--color-texto);
+  border-width: 0 2.5px 2.5px 0;
+  transform: rotate(45deg);
+}
+
+/* =========================================================
+   Pagos con personas: «Para», «De una persona» y seleccionar gastos
+   ========================================================= */
+
+.boton-reparto {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr) auto;
+  column-gap: var(--esp-2);
+}
+
+.boton-reparto .texto-opcion {
+  text-align: right;
+}
+
+.reparto-abierto .chips {
+  margin-top: var(--esp-2);
+}
+
+.cubre-deposito > p {
+  margin: var(--esp-2) 0;
+  font-size: var(--texto-s);
+}
+
+.cubre-deposito > .enlace {
+  min-height: 44px;
+}
+
+.fila-cubre .texto-opcion {
+  flex: 1;
+}
+
+.acciones-persona {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--esp-2);
+  margin-top: var(--esp-3);
+}
+
+.acciones-persona .boton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   margin: 0;
+  padding-inline: var(--esp-2);
+  text-align: center;
+}
+
+.acciones-movimientos {
+  display: flex;
+  justify-content: space-between;
+}
+
+.fila-mov.no-elegible {
+  color: var(--color-texto-suave);
+}
+
+.fila-mov input[type='checkbox'] {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
   accent-color: var(--color-brote);
 }
 
-.idea-tarea.hecha textarea {
-  color: var(--color-texto-suave);
-  text-decoration: line-through;
+.barra-elegidos {
+  position: sticky;
+  bottom: calc(var(--alto-barra) + env(safe-area-inset-bottom) + 30px);
+  z-index: 5;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--esp-3);
+  margin-top: var(--esp-4);
+  padding: var(--esp-2) var(--esp-2) var(--esp-2) var(--esp-4);
+  border: 1px solid var(--color-borde-campo);
+  border-radius: var(--radio);
+  background: var(--color-superficie);
+}
+
+.barra-elegidos[hidden] {
+  display: none;
+}
+
+.barra-elegidos .boton {
+  margin: 0;
 }

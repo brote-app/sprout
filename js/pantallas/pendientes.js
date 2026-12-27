@@ -11,6 +11,8 @@ import {
   listaPorVenir, listaPorHacer, vecesHasta, crearPorHacer, editarPorHacer, hacerTramite, quitarPorVenir, inverso, esPorVenir,
   detalleEscrito,
 } from '../porvenir.js';
+import { eventosDePersona, libroSiCalza } from '../libro.js';
+import { fechaPartida } from '../clases.js';
 import { fechaCorta, abrirFormulario, inputMiles } from './primer-uso.js';
 import { formAhorro } from './mi-plata.js';
 
@@ -31,7 +33,7 @@ export const notasPorHacer = (d) => d.movimientos
 
 // Cómo se dice de dónde viene una nota, si el movimiento no tiene categoría
 const NOMBRES_SIN_CATEGORIA = {
-  transferencia: 'Traspaso', prestamo: 'Préstamo', ajuste: 'Ajuste', pago_persona: 'Saldado',
+  transferencia: 'Traspaso', prestamo: 'Me pasaron plata', ajuste: 'Ajuste', pago_persona: 'Saldado',
 };
 
 // La cantidad que muestra Inicio: lo de «Antes del cierre» en Por venir, lo de Por hacer fuera de
@@ -63,6 +65,14 @@ function plegable(clave, titulo, contenido, redibujar, clase = 'titulo-grupo') {
   ];
 }
 
+// «3 gastos»: cuántos de los que pagaste siguen sin devolverse. null: hay otras deudas o ninguna
+function cuantosGastos(d, id) {
+  const libro = libroSiCalza(eventosDePersona(d, id, fechaPartida(d)));
+  const abiertas = [...(libro?.deudas.values() ?? [])].filter((x) => x.sentido === 'me_debe' && x.pendiente > 0);
+  if (abiertas.length === 0 || abiertas.some((x) => x.inicial || x.clase)) return null;
+  return abiertas.length === 1 ? '1 gasto' : `${abiertas.length} gastos`;
+}
+
 function filaPendiente(href, titulo, monto, detalle) {
   return el('li', {}, el('a', { href, class: 'fila-pendiente-nueva' },
     el('span', { class: 'texto-opcion' }, el('span', {}, titulo), el('span', { class: 'suave' }, detalle)),
@@ -80,9 +90,11 @@ function filaPorVenir(d, p, hoyF, horizonte, conTipo = false) {
   const fecha = !p.vence ? 'Sin fecha'
     : p.vence < hoyF ? `Atrasado · ${fechaCorta(p.vence, hoyF)}` : fechaCorta(p.vence, hoyF);
   const repite = p.cada_mes && (veces > 1 ? `Cada mes (${veces} veces hasta el cierre)` : 'Cada mes');
+  const persona = d.personas.find((x) => x.id === p.persona_id)?.nombre;
   const estado = horizonte && (p.tipo === 'gasto' ? 'Reservado' : 'Aún no suma a libre');
   return filaPendiente(`#/registrar/resolver/${p.id}`, p.nombre, clp(faltaPlanificado(d, p)),
-    [conTipo && (p.tipo === 'gasto' ? 'Por pagar' : 'Por recibir'), fecha, repite, estado].filter(Boolean).join(' · '));
+    [conTipo && (p.tipo === 'gasto' ? 'Por pagar' : 'Por recibir'),
+      persona && `${p.tipo === 'gasto' ? 'Para' : 'De'} ${persona}`, fecha, repite, estado].filter(Boolean).join(' · '));
 }
 
 function porTipo(d, lista, hoyF, horizonte) {
@@ -344,7 +356,7 @@ export async function renderPendientes(c) {
       personas.length === 0
         ? el('p', { class: 'suave' }, 'Sin saldos pendientes')
         : el('ul', { class: 'lista-pendientes' }, personas.map((p) => filaPendiente(`#/personas/${p.id}`, p.nombre,
-          clp(Math.abs(p.saldo)), p.saldo > 0 ? 'Me debe' : 'Le debo'))),
+          clp(Math.abs(p.saldo)), p.saldo > 0 ? ['Me debe', cuantosGastos(d, p.id)].filter(Boolean).join(' · ') : 'Le debo'))),
       sinSaldo.length > 0 && el('div', { class: 'mas-adelante' },
         plegable('sinSaldo', 'Sin saldo neto', () => el('ul', { class: 'lista-pendientes' },
           sinSaldo.map((p) => filaPendiente(`#/personas/${p.id}`, p.nombre, '', 'A mano'))), dibujar, 'sub')));

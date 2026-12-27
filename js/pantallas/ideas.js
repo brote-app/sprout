@@ -95,39 +95,87 @@ export const leerLineas = (texto) => texto.split('\n').map(leerLinea);
 const MARCAS = { texto: () => '', titulo: () => '## ', tarea: (l) => (l.hecha ? '- [x] ' : '- [ ] ') };
 export const escribirLineas = (lineas) => lineas.map((l) => MARCAS[l.tipo](l) + l.texto).join('\n');
 
-// Las líneas de texto seguidas van en una sola caja; cada casilla o subtítulo, en la suya. inicio: su primera línea
-export function agrupar(lineas) {
-  const cajas = [];
-  lineas.forEach((l, i) => {
-    const previa = cajas.at(-1);
-    if (l.tipo === 'texto' && previa?.tipo === 'texto') previa.texto += `\n${l.texto}`;
-    else cajas.push({ ...l, inicio: i });
+// Las líneas de «desde» a «hasta» pasan a ser casillas o subtítulos; si todas ya lo eran, vuelven a ser texto
+export function cambiarTipo(lineas, desde, hasta, tipo) {
+  const quitar = lineas.slice(desde, hasta + 1).every((l) => l.tipo === tipo);
+  return lineas.map((l, k) => {
+    if (k < desde || k > hasta || (!quitar && l.tipo === tipo)) return l;
+    if (quitar) return { tipo: 'texto', texto: l.texto };
+    return { tipo, texto: l.texto, ...(tipo === 'tarea' && { hecha: false }) };
   });
-  return cajas;
 }
 
-// La línea pasa a ser casilla o subtítulo; si ya lo era, vuelve a ser texto
-export const cambiarTipo = (lineas, i, tipo) => lineas.map((l, k) => (k !== i ? l
-  : l.tipo === tipo ? { tipo: 'texto', texto: l.texto }
-    : { tipo, texto: l.texto, ...(tipo === 'tarea' && { hecha: false }) }));
+// ---------- La hoja en pantalla ----------
+// Una sola zona editable, con un <div> por línea: así seleccionar todo, borrar hacia arriba o cortar varias líneas
+// lo hace el teléfono, como en cualquier app de notas. Aquí solo se cuida el formato de cada línea.
 
-// Lo escrito en una casilla o subtítulo trae saltos de línea (Enter, o un texto pegado).
-// Una casilla sigue en otra casilla; con Enter en una vacía se sale de la lista. Después de un subtítulo va texto.
-// Devuelve las líneas y en cuál queda el cursor
-export function partirLinea(lineas, i, texto) {
-  const l = lineas[i];
-  if (l.tipo === 'tarea' && texto.trim() === '') {
-    return { lineas: lineas.map((x, k) => (k === i ? { tipo: 'texto', texto: '' } : x)), cursor: i };
-  }
-  const [primera, ...resto] = texto.split('\n');
-  const nuevas = resto.map((t) => (l.tipo === 'tarea' ? { tipo: 'tarea', texto: t, hecha: false } : leerLinea(t)));
-  return { lineas: [...lineas.slice(0, i), { ...l, texto: primera }, ...nuevas, ...lineas.slice(i + 1)], cursor: i + nuevas.length };
+function nodoDeLinea(l) {
+  return el('div', { class: 'linea', 'data-tipo': l.tipo, 'data-hecha': l.hecha ? '' : null },
+    l.texto === '' ? el('br') : l.texto);
 }
 
-const ajustarAlto = (caja) => {
-  caja.style.height = 'auto';
-  caja.style.height = `${caja.scrollHeight}px`;
+const leerNodo = (n) => {
+  const texto = (n.textContent ?? '').replace(/\u00a0/g, ' ').replace(/\n/g, ' ');
+  const tipo = n.dataset?.tipo ?? 'texto';
+  return { tipo, texto, ...(tipo === 'tarea' && { hecha: 'hecha' in n.dataset }) };
 };
+
+// Como la deja la app: cada línea en su <div>, con texto o un salto vacío. El navegador a veces agrega otras cosas
+const estaLimpia = (hoja) => hoja.childNodes.length > 0 && [...hoja.childNodes].every((n) =>
+  n.nodeName === 'DIV' && n.dataset.tipo && !n.hasAttribute('style') &&
+  ([...n.childNodes].every((x) => x.nodeType === Node.TEXT_NODE) ? n.childNodes.length > 0
+    : n.childNodes.length === 1 && n.firstChild.nodeName === 'BR'));
+
+// Las líneas de un nodo que quizá trae otras adentro (un <div> dentro de otro, o un salto en medio)
+function lineasDe(n) {
+  if (n.nodeType === Node.TEXT_NODE) return [{ tipo: 'texto', texto: n.textContent }];
+  const partes = [[]];
+  const recorrer = (x) => {
+    if (x.nodeType === Node.TEXT_NODE) partes.at(-1).push(x.textContent);
+    else if (x.nodeName === 'BR') { if (x.nextSibling) partes.push([]); } else {
+      if (x.nodeName === 'DIV' && partes.at(-1).length > 0) partes.push([]);
+      x.childNodes.forEach(recorrer);
+    }
+  };
+  n.childNodes.forEach(recorrer);
+  const base = leerNodo(n);
+  return partes.map((p) => ({ ...base, texto: p.join('').replace(/\u00a0/g, ' ') }));
+}
+
+// Dónde está un punto de la selección: { linea, columna }. null: fuera de la hoja
+function lugarDe(hoja, nodo, posicion) {
+  if (!nodo || !hoja.contains(nodo)) return null;
+  if (nodo === hoja) {
+    const linea = Math.min(posicion, hoja.childNodes.length - 1);
+    return { linea: Math.max(linea, 0), columna: posicion > linea ? hoja.childNodes[linea]?.textContent.length ?? 0 : 0 };
+  }
+  let linea = nodo;
+  while (linea.parentNode !== hoja) linea = linea.parentNode;
+  const rango = document.createRange();
+  rango.setStart(linea, 0);
+  rango.setEnd(nodo, posicion);
+  return { linea: [...hoja.childNodes].indexOf(linea), columna: rango.toString().length };
+}
+
+function seleccionEn(hoja) {
+  const s = window.getSelection();
+  if (!s || s.rangeCount === 0) return null;
+  const r = s.getRangeAt(0);
+  const desde = lugarDe(hoja, r.startContainer, r.startOffset);
+  const hasta = lugarDe(hoja, r.endContainer, r.endOffset);
+  return desde && hasta ? { desde, hasta, vacia: r.collapsed } : null;
+}
+
+function ponerCursor(hoja, { linea, columna }) {
+  const n = hoja.childNodes[Math.min(linea, hoja.childNodes.length - 1)];
+  const texto = n.firstChild?.nodeType === Node.TEXT_NODE ? n.firstChild : null;
+  const r = document.createRange();
+  r.setStart(texto ?? n, texto ? Math.min(columna, texto.length) : 0);
+  r.collapse(true);
+  const s = window.getSelection();
+  s.removeAllRanges();
+  s.addRange(r);
+}
 
 // ---------- La barra sobre el teclado ----------
 
@@ -136,25 +184,14 @@ const ajustarAlto = (caja) => {
 const vista = () => window.visualViewport ?? { height: window.innerHeight, offsetTop: 0 };
 const MARGEN_CURSOR = 12;
 
-// Dónde termina, en la pantalla, la línea del cursor. Una caja de texto no lo dice: se copia su texto en un bloque
-// invisible con el mismo ancho y letra, y se mide ahí
-function finDelCursor(caja) {
-  const estilo = getComputedStyle(caja);
-  const copia = el('div', { class: 'copia-ideas', 'aria-hidden': 'true' }, caja.value.slice(0, caja.selectionStart));
-  for (const k of ['font', 'lineHeight', 'letterSpacing', 'padding']) copia.style[k] = estilo[k];
-  copia.style.width = `${caja.clientWidth}px`;
-  const punta = el('span', {}, '\u200b');
-  copia.append(punta);
-  document.body.append(copia);
-  const fin = punta.offsetTop + punta.offsetHeight;
-  copia.remove();
-  return caja.getBoundingClientRect().top + fin;
-}
-
 // Aparece mientras se escribe en la hoja y se va al salir de ella
 function barraSobreTeclado(hoja, botones) {
   const barra = el('div', { class: 'barra-ideas', role: 'toolbar', 'aria-label': 'Formato', hidden: true }, botones);
-  const menu = document.getElementById('barra');
+  // Mientras se escribe, el menú de abajo y su «+» se esconden: con el teclado abierto quedarían encima de la hoja
+  const mostrar = (si) => {
+    barra.hidden = !si;
+    document.body.classList.toggle('escribiendo-ideas', si);
+  };
   let cierre = null;
   let cuadro = null;
 
@@ -162,17 +199,19 @@ function barraSobreTeclado(hoja, botones) {
     if (barra.hidden) return;
     const v = vista();
     const tapado = window.innerHeight - v.height;
-    // Sin teclado en pantalla (en un computador), queda sobre el menú de abajo y su «+»
-    const abajo = tapado > 100 ? 0 : (menu?.offsetHeight ?? 0) + 32;
-    barra.style.transform = `translateY(${Math.round(v.offsetTop + v.height - abajo - barra.offsetHeight)}px)`;
+    barra.style.transform = `translateY(${Math.round(v.offsetTop + v.height - barra.offsetHeight)}px)`;
     // Espacio para poder subir lo último que se escribe
     hoja.style.marginBottom = tapado > 100 ? `${Math.round(tapado)}px` : '';
   };
   // Que la barra no tape la línea que se está escribiendo
   const mostrarCursor = () => {
-    const caja = document.activeElement;
-    if (barra.hidden || !hoja.contains(caja) || caja.tagName !== 'TEXTAREA') return;
-    const sobra = finDelCursor(caja) + MARGEN_CURSOR - barra.getBoundingClientRect().top;
+    const s = window.getSelection();
+    if (barra.hidden || !s?.isCollapsed || !hoja.contains(s.anchorNode)) return;
+    const r = s.getRangeAt(0).getClientRects()[0];
+    // En una línea vacía el cursor no tiene medidas: vale la línea
+    const nodo = s.anchorNode.nodeType === Node.TEXT_NODE ? s.anchorNode.parentNode : s.anchorNode;
+    const fin = r?.height ? r.bottom : nodo.getBoundingClientRect().bottom;
+    const sobra = fin + MARGEN_CURSOR - barra.getBoundingClientRect().top;
     if (sobra > 0) window.scrollBy(0, sobra);
   };
   const alMoverse = () => {
@@ -184,17 +223,15 @@ function barraSobreTeclado(hoja, botones) {
     cuadro = requestAnimationFrame(() => { ubicar(); mostrarCursor(); });
   };
 
-  hoja.addEventListener('focusin', (e) => {
-    if (e.target.tagName !== 'TEXTAREA') return;
+  hoja.addEventListener('focus', () => {
     clearTimeout(cierre);
-    barra.hidden = false;
+    mostrar(true);
     alCambiarAlto();
   });
-  // Al cambiar de casilla el cursor sale y entra: se espera un momento antes de cerrar
-  hoja.addEventListener('focusout', () => {
+  hoja.addEventListener('blur', () => {
     clearTimeout(cierre);
     cierre = setTimeout(() => {
-      barra.hidden = true;
+      mostrar(false);
       hoja.style.marginBottom = '';
     }, 150);
   });
@@ -210,137 +247,157 @@ function barraSobreTeclado(hoja, botones) {
     window.visualViewport?.removeEventListener('resize', alCambiarAlto);
     window.visualViewport?.removeEventListener('scroll', alMoverse);
     window.removeEventListener('scroll', alMoverse);
+    mostrar(false);
     barra.remove();
   }, { once: true });
 }
+
+// Lo que ocupa la casilla a la izquierda de su línea (px): tocar ahí la marca
+const ANCHO_CASILLA = 36;
 
 export async function renderIdeas(c) {
   const d = await cargarDatos();
   const estado = el('p', { class: 'suave estado-ideas', role: 'status' }, '');
   avisarEstado = (t) => { estado.textContent = t; };
-  const hoja = el('div', { class: 'tarjeta hoja-ideas' });
+  const hoja = el('div', { class: 'tarjeta hoja-ideas', contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true',
+    'aria-label': 'Ideas para modificar Sprout', spellcheck: 'true', autocapitalize: 'sentences',
+    'data-ejemplo': 'Anota acá lo que quieres cambiar o agregar…' });
 
   const guardado = leerIdeas(d);
   // Una copia más larga que el límite (de antes del tope) se corta: si no, la base la rechazaría para siempre
   const borrador = leerBorrador()?.slice(0, LIMITE_IDEAS) ?? null;
-  let lineas = leerLineas(borrador ?? guardado);
-  let lugar = null; // { linea, columna }: dónde estuvo el cursor por última vez
+  let anterior = borrador ?? guardado;
 
-  // Devuelve false si se pasa del límite: en ese caso no cambia nada
-  const anotar = (nuevas) => {
-    const texto = escribirLineas(nuevas);
+  const leerHoja = () => (estaLimpia(hoja) ? [...hoja.childNodes].map(leerNodo) : [...hoja.childNodes].flatMap(lineasDe));
+  const dibujar = (lineas) => {
+    hoja.replaceChildren(...(lineas.length > 0 ? lineas : leerLineas('')).map(nodoDeLinea));
+    hoja.classList.toggle('vacia', escribirLineas(lineas) === '');
+  };
+
+  // Lee lo escrito y lo deja por guardar. Si se pasó del límite, vuelve a como estaba
+  const anotar = () => {
+    let lineas = leerHoja();
+    let texto = escribirLineas(lineas);
+    const lugar = seleccionEn(hoja)?.hasta;
     if (texto.length > LIMITE_IDEAS) {
+      texto = anterior;
+      lineas = leerLineas(texto);
+      dibujar(lineas);
+      if (lugar) ponerCursor(hoja, lugar);
       avisarEstado(AVISO_LIMITE);
-      return false;
+      return;
     }
-    lineas = nuevas;
+    if (!estaLimpia(hoja)) {
+      dibujar(lineas);
+      if (lugar) ponerCursor(hoja, lugar);
+    }
+    hoja.classList.toggle('vacia', texto === '');
+    anterior = texto;
     sinGuardar = texto;
     enElLimite = texto.length >= LIMITE_IDEAS;
     ponerBorrador(texto);
     avisarEstado(enElLimite ? AVISO_LIMITE : '');
     clearTimeout(pendiente);
     pendiente = setTimeout(vaciar, PAUSA_MS);
-    return true;
   };
 
-  const recordarLugar = (caja, inicio) => {
-    const antes = caja.value.slice(0, caja.selectionStart);
-    lugar = { linea: inicio + antes.split('\n').length - 1, columna: antes.length - (antes.lastIndexOf('\n') + 1) };
+  // Cambiar el formato no toca el texto ni el cursor: solo la marca de la línea
+  const formatear = (n, l) => {
+    n.dataset.tipo = l.tipo;
+    if (l.hecha) n.dataset.hecha = '';
+    else delete n.dataset.hecha;
   };
 
-  function cajaDe(bloque) {
-    const { tipo, inicio } = bloque;
-    let anterior = bloque.texto;
-    const vacia = lineas.length === 1 && tipo === 'texto' && bloque.texto === '';
-    const caja = el('textarea', { class: tipo === 'titulo' ? 'idea-titulo' : null, rows: 1, maxlength: LIMITE_IDEAS,
-      spellcheck: true, 'data-linea': inicio,
-      'aria-label': { texto: 'Ideas para modificar Sprout', tarea: 'Casilla', titulo: 'Subtítulo' }[tipo],
-      placeholder: vacia ? 'Anota acá lo que quieres cambiar o agregar…' : tipo === 'titulo' ? 'Subtítulo' : null });
-    caja.value = bloque.texto;
-
-    caja.addEventListener('input', () => {
-      if (tipo !== 'texto' && caja.value.includes('\n')) {
-        const r = partirLinea(lineas, inicio, caja.value);
-        if (anotar(r.lineas)) dibujar({ linea: r.cursor, columna: 0 });
-        else caja.value = anterior;
-        return;
-      }
-      const nuevas = tipo === 'texto'
-        ? caja.value.split('\n').map((texto) => ({ tipo: 'texto', texto })) : [{ ...lineas[inicio], texto: caja.value }];
-      const cuantas = tipo === 'texto' ? anterior.split('\n').length : 1;
-      if (!anotar([...lineas.slice(0, inicio), ...nuevas, ...lineas.slice(inicio + cuantas)])) {
-        caja.value = anterior;
-        return;
-      }
-      recordarLugar(caja, inicio);
-      // Cambió la cantidad de líneas: las cajas de más abajo parten en otra
-      if (nuevas.length !== cuantas) dibujar(lugar);
-      else ajustarAlto(caja);
-      anterior = caja.value;
-    });
-    // Borrar al principio de una casilla o subtítulo le quita el formato
-    caja.addEventListener('keydown', (e) => {
-      if (e.key !== 'Backspace' || tipo === 'texto' || caja.selectionStart !== 0 || caja.selectionEnd !== 0) return;
-      e.preventDefault();
-      if (anotar(cambiarTipo(lineas, inicio, tipo))) dibujar({ linea: inicio, columna: 0 });
-    });
-    for (const evento of ['keyup', 'click', 'blur']) caja.addEventListener(evento, () => recordarLugar(caja, inicio));
-    caja.addEventListener('blur', vaciar);
-    if (tipo !== 'tarea') return caja;
-
-    const marca = el('input', { type: 'checkbox', checked: bloque.hecha, 'aria-label': 'Hecha', onchange: () => {
-      const hecha = marca.checked;
-      if (!anotar(lineas.map((l, k) => (k === inicio ? { ...l, hecha } : l)))) return;
-      fila.classList.toggle('hecha', hecha);
-      vaciar();
-    } });
-    const fila = el('div', { class: bloque.hecha ? 'idea-tarea hecha' : 'idea-tarea' }, el('label', { class: 'marca-idea' }, marca), caja);
-    return fila;
-  }
-
-  // cursor: { linea, columna }, para seguir escribiendo donde corresponde
-  function dibujar(cursor = null) {
-    const cajas = agrupar(lineas);
-    const altura = window.scrollY; // al vaciar la hoja la pantalla se acorta y saltaría
-    hoja.replaceChildren(...cajas.map(cajaDe));
-    for (const caja of hoja.querySelectorAll('textarea')) ajustarAlto(caja);
-    if (!cursor) return;
-    window.scrollTo(0, altura);
-    const k = cajas.findLastIndex((x) => x.inicio <= cursor.linea);
-    const caja = hoja.querySelectorAll('textarea')[k];
-    const previas = caja.value.split('\n').slice(0, cursor.linea - cajas[k].inicio);
-    const donde = previas.reduce((s, t) => s + t.length + 1, 0) + cursor.columna;
-    caja.focus({ preventScroll: true });
-    caja.setSelectionRange(donde, donde);
-    if (cajas[k].tipo !== 'texto') caja.scrollIntoView({ block: 'nearest' }); // una caja de texto larga saltaría
-    lugar = cursor;
-  }
-
-  // Cambia la línea donde está el cursor. Si todavía no se toca la hoja, agrega una al final
-  const poner = (tipo) => () => {
-    const ultima = lineas.length - 1;
-    let nuevas = lineas;
-    let donde = lugar && lugar.linea <= ultima ? lugar : null;
-    if (!donde) {
-      if (lineas[ultima].tipo !== 'texto' || lineas[ultima].texto !== '') nuevas = [...lineas, { tipo: 'texto', texto: '' }];
-      donde = { linea: nuevas.length - 1, columna: 0 };
+  hoja.addEventListener('beforeinput', (e) => {
+    const s = seleccionEn(hoja);
+    if (!s?.vacia || e.isComposing) return;
+    const n = hoja.childNodes[s.desde.linea];
+    if (!n?.dataset || n.dataset.tipo === 'texto') return;
+    // Enter en una casilla o subtítulo vacíos, o borrar al principio, le quita el formato
+    const sale = (e.inputType === 'insertParagraph' && n.textContent === '') ||
+      (e.inputType.startsWith('delete') && e.inputType.endsWith('Backward') && s.desde.columna === 0);
+    if (!sale) return;
+    e.preventDefault();
+    formatear(n, { tipo: 'texto' });
+    anotar();
+  });
+  hoja.addEventListener('input', (e) => {
+    if (e.isComposing) return; // con un acento a medio escribir no se toca nada
+    // La línea nueva copia el formato de la anterior: una casilla parte sin marcar, y después de un subtítulo va texto
+    if (e.inputType === 'insertParagraph') {
+      const s = seleccionEn(hoja);
+      const n = s && hoja.childNodes[s.desde.linea];
+      if (n?.dataset?.tipo) formatear(n, { tipo: n.dataset.tipo === 'titulo' && n.textContent === '' ? 'texto' : n.dataset.tipo });
     }
-    if (anotar(cambiarTipo(nuevas, donde.linea, tipo))) dibujar(donde);
+    anotar();
+  });
+  hoja.addEventListener('compositionend', () => anotar());
+
+  // Pegar: solo el texto, sin colores ni letras de otra parte. Varias líneas siguen el formato de donde se pega
+  hoja.addEventListener('paste', (e) => {
+    e.preventDefault();
+    const s = seleccionEn(hoja);
+    if (!s) return;
+    const lineas = leerHoja();
+    const [a, b] = [lineas[s.desde.linea], lineas[s.hasta.linea]];
+    const trozos = (e.clipboardData?.getData('text/plain') ?? '').replace(/\r\n?/g, '\n').split('\n');
+    const resto = b.texto.slice(s.hasta.columna);
+    const nuevas = trozos.map((t, i) => {
+      if (i === 0) return { ...a, texto: a.texto.slice(0, s.desde.columna) + t };
+      const l = leerLinea(t);
+      return a.tipo === 'tarea' && l.tipo === 'texto' ? { tipo: 'tarea', texto: t, hecha: false } : l;
+    });
+    const cursor = { linea: s.desde.linea + nuevas.length - 1, columna: nuevas.at(-1).texto.length };
+    nuevas[nuevas.length - 1] = { ...nuevas.at(-1), texto: nuevas.at(-1).texto + resto };
+    dibujar([...lineas.slice(0, s.desde.linea), ...nuevas, ...lineas.slice(s.hasta.linea + 1)]);
+    ponerCursor(hoja, cursor);
+    anotar();
+  });
+
+  // ---------- Marcar una casilla ----------
+  const casillaEn = (x, blanco) => {
+    const n = blanco.closest?.('.linea[data-tipo="tarea"]') ?? blanco.parentNode?.closest?.('.linea[data-tipo="tarea"]');
+    return n && x < n.getBoundingClientRect().left + ANCHO_CASILLA ? n : null;
+  };
+  const marcar = (n) => {
+    formatear(n, { tipo: 'tarea', hecha: !('hecha' in n.dataset) });
+    anotar();
+    vaciar();
+  };
+  // Con el dedo se atiende al levantarlo y se frena lo demás, para que marcar no abra el teclado
+  let toque = null;
+  hoja.addEventListener('touchstart', (e) => {
+    const t = e.touches[0];
+    toque = e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null;
+  }, { passive: true });
+  hoja.addEventListener('touchend', (e) => {
+    const t = e.changedTouches[0];
+    const n = toque && Math.hypot(t.clientX - toque.x, t.clientY - toque.y) < 10 && casillaEn(t.clientX, e.target);
+    if (!n) return;
+    e.preventDefault();
+    marcar(n);
+  });
+  hoja.addEventListener('mousedown', (e) => { if (casillaEn(e.clientX, e.target)) e.preventDefault(); });
+  hoja.addEventListener('click', (e) => {
+    const n = casillaEn(e.clientX, e.target);
+    if (n) marcar(n);
+  });
+  hoja.addEventListener('blur', vaciar);
+
+  // El formato vale para todas las líneas seleccionadas
+  const poner = (tipo) => () => {
+    const s = seleccionEn(hoja);
+    if (!s) return;
+    const nuevas = cambiarTipo(leerHoja(), s.desde.linea, s.hasta.linea, tipo);
+    for (let k = s.desde.linea; k <= s.hasta.linea; k += 1) formatear(hoja.childNodes[k], nuevas[k]);
+    anotar();
   };
   // Que tocar el botón no le quite el cursor (ni el teclado) a la hoja
   const boton = (texto, tipo) => el('button', { type: 'button', class: 'enlace',
     onpointerdown: (e) => e.preventDefault(), onmousedown: (e) => e.preventDefault(), onclick: poner(tipo) }, texto);
 
-  // Tocar el espacio vacío de abajo sigue escribiendo al final
-  hoja.addEventListener('click', (e) => {
-    if (e.target !== hoja) return;
-    const nuevas = lineas.at(-1).tipo === 'texto' ? lineas : [...lineas, { tipo: 'texto', texto: '' }];
-    if (nuevas !== lineas && !anotar(nuevas)) return;
-    dibujar({ linea: nuevas.length - 1, columna: nuevas.at(-1).texto.length });
-  });
-
-  const texto = escribirLineas(lineas);
-  enElLimite = texto.length >= LIMITE_IDEAS;
+  dibujar(leerLineas(anterior));
+  enElLimite = anterior.length >= LIMITE_IDEAS;
   if (enElLimite) avisarEstado(AVISO_LIMITE);
   if (borrador === null || borrador === guardado) {
     ponerBorrador(null);
@@ -357,6 +414,5 @@ export async function renderIdeas(c) {
     hoja,
     estado,
   );
-  dibujar();
   barraSobreTeclado(hoja, [boton('☑ Casilla', 'tarea'), boton('Subtítulo', 'titulo')]);
 }

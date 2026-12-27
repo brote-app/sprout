@@ -3,7 +3,7 @@ import { diasDelMes } from './validar.js';
 // Primer mes de uso: no hay movimientos antes
 export const MES_INICIO = '2026-12';
 
-const suma = (lista, f) => lista.reduce((s, x) => s + f(x), 0);
+const suma = (lista, f) => lista.reduce((s, x, i) => s + f(x, i), 0);
 
 // ---------- Fechas (siempre como texto) ----------
 
@@ -194,7 +194,8 @@ const totalHasta = (datos, tipo, horizonte, condicion = () => true) =>
 
 // Un gasto por venir es de presupuesto si su categoría lo era al anotarlo. Va dentro del presupuesto.
 // Los que no guardan la marca toman la que tiene hoy su categoría
-export const esDePresupuesto = (datos, p) => p.tipo === 'gasto' &&
+// Lo que se pagará para otra persona no es gasto propio: no va en el presupuesto
+export const esDePresupuesto = (datos, p) => p.tipo === 'gasto' && !p.persona_id &&
   (p.tipo_gasto ?? datos.categorias?.find((c) => c.id === p.categoria_id)?.tipo_default) === 'cotidiano';
 
 // Todas las cifras del plan vigente en la fecha "hoy". null si no hay plan aprobado.
@@ -211,7 +212,9 @@ export function cifrasPeriodo(datos, hoy) {
   const ahorro = ahorroAcumulado(datos); // A
   const gastosFuturos = totalHasta(datos, 'gasto', horizonte); // G
   const netos = datos.personas.map((p) => saldoPersona(datos, p.id)); // C_p − Q_p
-  const deudas = suma(netos, (n) => Math.max(-n, 0)); // Σ max(Q_p − C_p, 0)
+  // Lo por pagar para cada persona. Si dejó plata a su favor, esa plata es la que lo paga: no se descuenta dos veces
+  const paraPersona = datos.personas.map((p) => totalHasta(datos, 'gasto', horizonte, (x) => x.persona_id === p.id));
+  const deudas = suma(netos, (n, i) => Math.max(-n - paraPersona[i], 0)); // Σ max(Q_p − C_p, 0)
   const disponible = total - ahorro - gastosFuturos - deudas; // D
 
   // Mis gastos de presupuesto registrados en el periodo. La marca es la que tenía la categoría al registrar
@@ -234,7 +237,8 @@ export function cifrasPeriodo(datos, hoy) {
   const porApartar = meta - Math.min(Math.max(ahorroNeto, 0), meta); // M
 
   const ingresosEsperados = totalHasta(datos, 'ingreso', horizonte); // I
-  const proyeccion = total - ahorro - gastosFuturos + suma(netos, (n) => n) + ingresosEsperados; // F
+  const proyeccion = total - ahorro - gastosFuturos + suma(netos, (n) => n) +
+    suma(paraPersona, (n) => n) + ingresosEsperados; // F (lo que se paga para otra persona, después vuelve)
 
   return {
     periodo,

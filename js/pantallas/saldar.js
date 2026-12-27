@@ -57,7 +57,7 @@ export function detallePlan(c, d, id, datosOpcionales) {
     }
     const m = d.movimientos.find((x) => x.id === deuda.id);
     const categoria = d.categorias.find((x) => x.id === m?.categoria_id)?.nombre ??
-      (m?.tipo === 'prestamo' ? 'Préstamo' : 'Movimiento');
+      (m?.tipo === 'prestamo' ? 'Me pasó plata' : 'Movimiento');
     return el('a', { href: `#/editar/${deuda.id}`, class: 'fila-mov' },
       texto(`${categoria} · ${fechaCorta(deuda.fecha, hoyF)}`, [m?.nota, parte].filter(Boolean).join(' · ')), monto);
   }
@@ -119,7 +119,12 @@ export function detallePlan(c, d, id, datosOpcionales) {
       'Deshaz el último saldado.'),
     libro && el('section', { class: 'tarjeta' },
       el('p', { class: libro.neto < 0 ? 'numero-medio negativo' : 'numero-medio' }, textoNeto(libro.neto)),
-      abiertas.length > 0 && el('a', { href: `#/personas/${id}/saldar`, class: 'boton' }, 'Saldar')),
+      el('div', { class: 'acciones-persona' },
+        el('a', { href: `#/registrar/para/${id}`, class: 'boton secundario' }, 'Pagué algo'),
+        el('a', { href: `#/registrar/de/${id}`, class: libro.neto > 0 ? 'boton' : 'boton secundario' }, 'Me pasó plata')),
+      // Con deuda a favor de la otra persona, o si las dos se anulan
+      abiertas.length > 0 && libro.neto <= 0 && el('a', { href: `#/personas/${id}/saldar`, class: 'boton ancho-enlace' },
+        libro.neto < 0 ? 'Le pagué' : 'Saldar')),
     zona,
     abiertas.length > 0 && plegable(`${id}|detalle`, true, 'Detalle',
       [lado('me_debe', 'Me debe'), lado('le_debo', 'Le debo')].flat().filter(Boolean)),

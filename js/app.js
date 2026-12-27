@@ -70,6 +70,17 @@ function pantallaMas(c) {
       opciones.map(([ruta, nombre]) => el('li', {}, filaMas(ruta, nombre)))));
 }
 
+// Lo que viene después de #/registrar, como opciones de la pantalla
+const opcionesDeRegistrar = ([que, id, , categoria]) => ({
+  resolver: { resolver: id },
+  'editar-porvenir': { editarPorVenir: id },
+  porvenir: { nuevoPorVenir: true },
+  pago: { pagoA: id },
+  para: { para: id }, // un gasto para esa persona
+  de: { de: id }, // plata que pasó esa persona
+  monto: { monto: id, categoria },
+})[que] ?? {};
+
 // Cada ruta (lo que va después de #/ en la dirección) y su pantalla.
 // Lo que viene después de la ruta llega como parámetros: #/personas/abc → personas, ['abc'].
 // grupo: qué botón de la barra queda marcado. sinBarra: oculta la barra (ej. primer uso).
@@ -78,9 +89,7 @@ const RUTAS = {
   movimientos: { render: renderMovimientos, grupo: 'mas' },
   editar: { render: (c, p) => renderRegistrar(c, { editar: p[0] }), grupo: 'mas' },
   pendientes: { render: renderPendientes, grupo: 'mas' },
-  registrar: { render: (c, p) => renderRegistrar(c,
-    p[0] === 'resolver' ? { resolver: p[1] } : p[0] === 'editar-porvenir' ? { editarPorVenir: p[1] } : p[0] === 'porvenir' ? { nuevoPorVenir: true } :
-    p[0] === 'pago' ? { pagoA: p[1] } : p[0] === 'monto' ? { monto: p[1], categoria: p[2] === 'categoria' ? p[3] : undefined } : {}) },
+  registrar: { render: (c, p) => renderRegistrar(c, opcionesDeRegistrar(p)) },
   plan: { render: renderMiPlata, grupo: 'mas' },
   mas: { render: pantallaMas },
   personas: { render: renderPersonas, grupo: 'mas' },
@@ -182,12 +191,13 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 let yaDibujada = false;
 document.addEventListener('click', (ev) => {
-  const enlace = ev.target.closest?.('a[href="#/registrar"], a[href="#/registrar/porvenir"]');
+  const enlace = ev.target.closest?.('a[href="#/registrar"], a[href="#/registrar/porvenir"], ' +
+    'a[href^="#/registrar/para/"], a[href^="#/registrar/de/"]');
   if (!enlace || !datosListos || ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
   if (esRegistrar(location.hash)) return; // desde otro formulario, primero se pregunta si se descarta
   ev.preventDefault();
   const oldURL = location.href;
-  const porVenir = enlace.getAttribute('href').endsWith('/porvenir');
+  const params = enlace.getAttribute('href').split('/').slice(2);
   history.pushState(null, '', enlace.getAttribute('href'));
   // Las pantallas que esperan un cambio de dirección se enteran igual; la de ahora ya se dibuja aquí
   yaDibujada = true;
@@ -196,7 +206,7 @@ document.addEventListener('click', (ev) => {
   marcarPantalla('registrar', 'registrar', []);
   contenedor.replaceChildren();
   try {
-    abrirRegistrar(contenedor, datosListos, porVenir ? { nuevoPorVenir: true } : {});
+    abrirRegistrar(contenedor, datosListos, opcionesDeRegistrar(params));
   } catch (e) {
     contenedor.replaceChildren(el('p', { class: 'error' }, `Error: ${e.message}`));
   }

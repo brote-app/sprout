@@ -1,7 +1,7 @@
 import { chevron } from '../ui.js';
 import { el, clp, hoy, parseMonto, esMonto, errorDeMonto, campo, inputTexto, selector, mostrarErrores, traducirError, mostrarAviso, dejarAvisoPendiente, mostrarAvisoPendiente, rutaDeVuelta, preguntar, MESES } from '../ui.js';
 import { cargarDatos, aplicarCambios } from '../db.js';
-import { faltaPlanificado, MES_INICIO, cifrasPeriodo, miParte } from '../calc.js';
+import { faltaPlanificado, MES_INICIO, cifrasPeriodo, miParte, saldoPersona } from '../calc.js';
 import {
   sugerenciaParaBilletera, crearPorVenir, resolverPorVenir, borrarMovimientoResuelto, editarPorVenir, quitarPorVenir,
   crearPorHacer, detalleEscrito,
@@ -10,7 +10,8 @@ import {
 import { formPorHacer, preguntarAlcance } from './pendientes.js';
 import { fechaCorta, inputMiles } from './primer-uso.js';
 import { fechaPartida, errorFechaMovimiento, DESDE_LA_PARTIDA } from '../clases.js';
-import { revisarAntesDeGuardar, avisoDeCompensacion } from '../libro.js';
+import { revisarAntesDeGuardar, avisoDeCompensacion, conCambios } from '../libro.js';
+import { deudaDe, posiblesDe, proponer, repartir, cambiosDeDeposito } from '../deposito.js';
 import { YO, calcularPartes, repartoDesdeMovimiento, efectoReparto } from '../reparto.js';
 import { conEstados, marcarHecho } from '../planificados.js';
 import { NOMBRE_TIPO_GASTO, MAS_USADAS, masUsadas, selectorCategoria as selectorCategoriaUI } from '../componentes/categorias.js';
@@ -60,7 +61,12 @@ function formularioInicial() {
     // «Por venir»: en vez de un movimiento, se anota algo por pagar o recibir
     cuando: 'ya', // 'ya' | 'por_venir'
     verFecha: false, // mostrar el calendario ("Otra fecha")
-    verReparto: false, // «Reparto y deudas» abierto; parte plegado, con su resumen
+    verReparto: false, // la fila «Para» abierta; parte plegada, con su resumen
+    modoPara: null, // 'mi' | 'otra' | 'repartir', si se eligió a mano
+    personaPlan: '', // por venir: para quién se paga o de quién llega
+    // De una persona: qué cubre el depósito. null: lo que propone la app
+    cubre: null,
+    verOtrosEsperados: null,
     // Gasto
     cuentaGasto: config('billetera_id'),
     cuentaElegida: false, // si la elegiste a mano, la categoría ya no la cambia
@@ -359,7 +365,11 @@ function filasPago(redibujar) {
   const opcionesPagador = [[YO, 'Yo'], ...opcionesPersonas(), [NUEVA, '+ Persona nueva…']];
   return [
     el('div', { 'data-campo': 'pagador' },
-      fila('Pagó', selector(f, 'pagador', opcionesPagador, redibujar)),
+      fila('Pagó', selector(f, 'pagador', opcionesPagador, () => {
+        // Lo que pagó otra persona y no era para mí no se registra
+        if (f.pagador !== YO && modoPara() === 'otra') cambiarPara('mi');
+        redibujar();
+      })),
       f.pagador === NUEVA && fila('Nombre', inputTexto(f, 'nombrePagador', {
         // Solo se actualiza el resumen: así el primer toque en otro botón no se pierde
         oninput: (e) => { f.nombrePagador = e.target.value; actualizarReparto(redibujar); },
@@ -369,53 +379,93 @@ function filasPago(redibujar) {
   ];
 }
 
-// Lo que se lee con el reparto plegado: qué deuda o cobro va a quedar
-function textoPlegado() {
-  const linea = resumenReparto();
-  if (linea) {
-    if (linea.classList.contains('error')) return { texto: linea.textContent, error: true };
-    const texto = linea.textContent.replace('→ ', '');
-    return { texto: texto === 'Solo mío' ? 'Sin deuda ni cobro' : texto };
-  }
-  // Todavía sin monto (o con partes a medio llenar)
-  if (f.para.length === 0) return { texto: 'Falta elegir para quién era', error: true };
-  const otras = f.para.filter((p) => p.quien !== YO);
-  if (f.pagador !== YO) {
-    return { texto: `Le debo mi parte a ${nombreDe(f.pagador, f.nombrePagador)}` };
-  }
-  if (otras.length === 0) return { texto: 'Sin deuda ni cobro' };
-  if (f.para.length === 1) return { texto: `Cobro a ${nombreDe(otras[0].quien, otras[0].nombre)} por el total` };
-  return { texto: `Reparto con ${otras.map((p) => nombreDe(p.quien, p.nombre)).join(', ')}` };
+// Para quién era: 'mi', 'otra' (todo para otra persona) o 'repartir'. Sin elegirlo a mano, se deduce
+const modoPara = () => f.modoPara ?? (f.para.length > 1 ? 'repartir' : f.para[0]?.quien === YO ? 'mi' : 'otra');
+
+const participante = (quien) => ({ quien, nombre: '', monto: '', peso: '1' });
+
+// La última persona con la que hubo algo: es la que se propone
+function ultimaPersona() {
+  const deMovimiento = (m) => m.persona_id ?? m.pagado_por_persona_id ?? m.division?.[0]?.persona_id;
+  const ultimo = [...d.movimientos].filter(deMovimiento).sort((a, b) => (b.orden ?? 0) - (a.orden ?? 0))[0];
+  return ultimo ? deMovimiento(ultimo) : '';
 }
 
-// «Reparto y deudas»: plegado muestra el resumen; abierto, para quién era y cómo se divide
+function cambiarPara(modo) {
+  const otras = f.para.filter((p) => p.quien !== YO);
+  f.modoPara = modo;
+  f.paraPorCategoria = false;
+  f.modoPartes = 'iguales';
+  if (modo === 'mi') f.para = [participante(YO)];
+  else if (modo === 'repartir') f.para = [participante(YO), ...otras];
+  else f.para = otras.length > 0 ? otras.slice(0, 1) : [ultimaPersona()].filter(Boolean).map(participante);
+}
+
+// Lo que dice la fila «Para»: quién y qué deuda queda
+function textoPara() {
+  const linea = resumenReparto();
+  if (linea?.classList.contains('error')) return { texto: linea.textContent, error: true };
+  if (f.para.length === 0) return { texto: 'Falta elegir a quién', error: true };
+  const quienes = f.para.map((p) => (p.quien === YO ? 'mí' : nombreDe(p.quien, p.nombre)));
+  const nombres = quienes.length > 1 ? `${quienes.slice(0, -1).join(', ')} y ${quienes.at(-1)}` : quienes[0];
+  const texto = linea?.textContent.replace('→ ', '');
+  const deuda = !texto || texto === 'Solo mío' ? null
+    : modoPara() === 'otra' ? texto.replace(`${nombres} `, '') : texto; // «Ana · me debe $5.000», sin repetir el nombre
+  return { texto: nombres.charAt(0).toUpperCase() + nombres.slice(1), deuda };
+}
+
+// Todo para otra persona: se elige una
+function chipsUnaPersona(redibujar) {
+  const elegida = f.para[0]?.quien;
+  const elegir = (quien) => { f.para = [participante(quien)]; f.paraPorCategoria = false; redibujar(); };
+  const visibles = d.personas.filter((p) => p.guardada || p.id === elegida);
+  const otras = d.personas.filter((p) => !visibles.includes(p));
+  return el('div', { class: 'chips' },
+    visibles.map((p) => el('button', { type: 'button', class: p.id === elegida ? 'chip activo' : 'chip',
+      'aria-pressed': String(p.id === elegida), onclick: () => elegir(p.id) }, p.nombre)),
+    el('select', { class: 'chip-select', 'aria-label': 'Otra persona',
+      onchange: (e) => { if (e.target.value) elegir(e.target.value); } },
+    el('option', { value: '' }, '+ Otra'),
+    otras.map((p) => el('option', { value: p.id }, p.nombre)),
+    el('option', { value: NUEVA }, 'Agregar persona…')));
+}
+
+// «Para»: plegada dice para quién era; abierta, se cambia o se reparte
 function seccionReparto(redibujar) {
   const abierto = f.verReparto;
+  const modo = modoPara();
   const varios = f.para.length > 1;
-  const resumen = !abierto && textoPlegado();
+  const { texto, deuda, error } = textoPara();
+  // Si pagó otra persona, solo interesa mi parte
+  const modos = [['mi', 'Para mí'], f.pagador === YO && ['otra', 'Otra persona'], ['repartir', 'Repartir']].filter(Boolean);
   return el('div', { class: 'reparto-gasto', 'data-reparto': '', 'data-campo': 'para' },
     el('button', {
       type: 'button', class: 'boton-reparto', 'aria-expanded': String(abierto),
       onclick: () => { f.verReparto = !abierto; actualizarReparto(redibujar); },
     },
+    el('span', { class: 'etiqueta' }, 'Para'),
     el('span', { class: 'texto-opcion' },
-      el('span', {}, 'Reparto y deudas'),
-      resumen && el('span', { class: resumen.error ? 'error' : 'suave' }, resumen.texto)),
+      el('span', { class: error ? 'error' : null }, texto),
+      deuda && el('span', { class: 'suave' }, deuda)),
     chevron(abierto)),
     abierto && el('div', { class: 'reparto-abierto' }, [
-      grupo('Para quién', chipsPara(redibujar)),
-      varios && grupo('Reparto', segmentado(f, 'modoPartes',
+      el('div', { class: 'segmentado' }, modos.map(([valor, nombre]) => el('button', { type: 'button',
+        class: modo === valor ? 'activo' : null, 'aria-pressed': String(modo === valor),
+        onclick: () => { cambiarPara(valor); redibujar(); } }, nombre))),
+      modo === 'otra' && chipsUnaPersona(redibujar),
+      modo === 'repartir' && grupo('Entre quiénes', chipsPara(redibujar)),
+      varios && grupo('Partes', segmentado(f, 'modoPartes',
         [['iguales', 'Iguales'], ['proporciones', 'Proporciones'], ['montos', 'Montos']], redibujar)),
       varios && f.modoPartes === 'proporciones' && el('p', { class: 'suave' }, 'Ej.: 2 y 1 = dos partes y una.'),
       varios && f.modoPartes === 'montos' && el('p', { class: 'suave' },
         f.para.some((p) => p.quien === YO) ? 'Lo mío es el resto.' : 'Tiene que sumar el total.'),
       (varios || f.para.some((p) => p.quien === NUEVA)) && filasReparto(redibujar),
-      el('div', { 'data-resumen-reparto': '' }, resumenReparto()),
+      varios && el('div', { 'data-resumen-reparto': '' }, resumenReparto()),
     ].flat().filter(Boolean)),
   );
 }
 
-// Vuelve a dibujar solo «Reparto y deudas»
+// Vuelve a dibujar solo «Para»
 // Al escribir en las partes solo se cambian los números y el resumen, sin volver a dibujar la pantalla:
 // así el primer toque en «Guardar» no se pierde porque algo se movió al salir del campo
 function actualizarPartes() {
@@ -474,7 +524,8 @@ function formGasto(redibujar) {
   const alElegir = aplicarCategoriaGasto;
 
   // Lo anotado por venir ya está reservado: no descuenta del presupuesto ni de lo libre al pagarlo
-  const cuentaEn = !cat || f.resuelve || f.planificado ? null
+  // Y lo que es todo para otra persona no es gasto mío
+  const cuentaEn = !cat || f.resuelve || f.planificado || !f.para.some((p) => p.quien === YO) ? null
     : f.tipoGasto === 'fuera' ? 'Libre' : NOMBRE_TIPO_GASTO[f.tipoGasto];
 
   return [
@@ -502,18 +553,19 @@ function categoriasDe(aplicaA, cuentaEn, redibujar, alElegir = () => {}) {
     selectorCategoria(aplicaA, redibujar, alElegir, true));
 }
 
-// Dentro de Ingreso: lo que entra puede ser un ingreso o un préstamo que hay que devolver
+// Dentro de Ingreso: un ingreso, o plata que pasó una persona (lo que debe, algo por recibir o de más)
 function queEntra(redibujar) {
   if (original || f.resuelve) return null;
   const elegir = (tipo) => () => {
     if (f.tipo === tipo) return;
     f.tipo = tipo;
+    if (tipo === 'prestamo' && !f.quienPresto) f.quienPresto = ultimaPersona();
     f.categoria = null;
     f.abiertoCategorias = false;
     redibujar();
     enfocarMonto(true);
   };
-  return el('div', { class: 'segmentado pestanas', 'aria-label': 'Qué entra', role: 'group' }, [['ingreso', 'Un ingreso'], ['prestamo', 'Un préstamo']]
+  return el('div', { class: 'segmentado pestanas', 'aria-label': 'Qué entra', role: 'group' }, [['ingreso', 'Un ingreso'], ['prestamo', 'De una persona']]
     .map(([tipo, texto]) => el('button', { type: 'button', class: f.tipo === tipo ? 'activo' : null,
       'aria-pressed': String(f.tipo === tipo), onclick: elegir(tipo) }, texto)));
 }
@@ -529,16 +581,144 @@ function formIngreso(redibujar) {
   ];
 }
 
+// ---------- De una persona: «me pasó plata» ----------
+
+const personaDeposito = () => (f.quienPresto && f.quienPresto !== NUEVA ? f.quienPresto : null);
+
+// Qué puede cubrir y qué está marcado. Lo por recibir sin dueño se muestra si se pide, o si no hay nada suyo
+function estadoDeposito() {
+  const persona = personaDeposito();
+  const deSuyo = d.planificados.some((p) => p.tipo === 'ingreso' && p.estado === 'pendiente' && p.persona_id === persona);
+  const conOtros = f.verOtrosEsperados ?? !deSuyo;
+  const posibles = persona ? posiblesDe(d, persona, f.fecha, hoy(), conOtros) : [];
+  const hayOtros = Boolean(persona) && d.planificados.some((p) => p.tipo === 'ingreso' && p.estado === 'pendiente' && !p.persona_id);
+  const monto = parseMonto(f.monto);
+  const marcados = f.cubre ? f.cubre.filter((k) => posibles.some((x) => x.clave === k)) : proponer(posibles, monto);
+  return { persona, posibles, marcados, monto, conOtros, hayOtros };
+}
+
+function zonaCubre() {
+  const { persona, posibles, marcados, monto, conOtros, hayOtros } = estadoDeposito();
+  const nombre = persona ? nombrePersona(persona) : f.nombrePrestamo.trim() || 'esa persona';
+  const repintar = () => contenedor.querySelector('[data-cubre]')?.replaceWith(zonaCubre());
+  const r = esMonto(monto, 1) ? repartir(posibles, marcados, monto) : null;
+  const lineas = !r ? [] : r.falta > 0
+    ? [el('p', { class: 'error' }, `Lo marcado suma ${clp(r.falta)} más que el depósito. Desmarca algo.`)]
+    : [r.aFavor > 0 && el('p', { class: 'suave' }, `${clp(r.aFavor)} quedan a favor de ${nombre}: se descuentan cuando le pagues algo.`),
+      r.saldado > 0 && r.sigueDebiendo > 0 && el('p', { class: 'suave' }, `Todavía te debe ${clp(r.sigueDebiendo)}.`)].filter(Boolean);
+  if (posibles.length === 0 && !hayOtros && lineas.length === 0) return el('div', { 'data-cubre': '', 'data-campo': 'cubre' });
+  return el('section', { class: 'tarjeta filas-gasto cubre-deposito', 'data-cubre': '', 'data-campo': 'cubre' },
+    posibles.length > 0 && el('p', { class: 'etiqueta' }, 'Qué cubre'),
+    posibles.map((x) => el('label', { class: 'check fila-cubre' },
+      el('input', { type: 'checkbox', checked: marcados.includes(x.clave), onchange: (e) => {
+        f.cubre = e.target.checked ? [...marcados, x.clave] : marcados.filter((k) => k !== x.clave);
+        repintar();
+      } }),
+      el('span', { class: 'texto-opcion' }, el('span', {}, x.nombre),
+        x.vence && el('span', { class: 'suave' }, fechaCorta(x.vence, hoy()))),
+      el('span', { class: 'monto-linea' }, clp(x.monto)))),
+    lineas,
+    hayOtros && !conOtros && el('button', { type: 'button', class: 'enlace',
+      onclick: () => { f.verOtrosEsperados = true; repintar(); } }, 'Ver otros por recibir'));
+}
+
+function formDePersona(redibujar) {
+  const opciones = [['', 'Elegir'], ...opcionesPersonas(), [NUEVA, '+ Persona nueva…']];
+  return [
+    el('section', { class: 'tarjeta filas-gasto' },
+      el('div', { 'data-campo': 'persona' },
+        fila('De', selector(f, 'quienPresto', opciones, () => { f.cubre = null; f.verOtrosEsperados = null; redibujar(); })),
+        f.quienPresto === NUEVA && fila('Nombre', inputTexto(f, 'nombrePrestamo'))),
+      marcable('cuenta', fila('Cuenta', selector(f, 'cuentaIngreso', opcionesDeCuenta('cuentaIngreso')))),
+      selectorFecha(redibujar)),
+    zonaCubre(),
+    detalleYPorHacer(redibujar),
+  ];
+}
+
+async function guardarDePersona(boton, zona, otro) {
+  if (guardando) return;
+  const { errores, campos, falla } = nuevosErrores();
+  const nuevas = [];
+  let personaId = f.quienPresto;
+  if (!personaId) falla('persona', 'Falta elegir a la persona');
+  else if (personaId === NUEVA) {
+    const nombre = f.nombrePrestamo.trim();
+    const existente = d.personas.find((p) => p.nombre.toLowerCase() === nombre.toLowerCase());
+    if (!nombre) falla('persona', 'Falta el nombre de la persona');
+    else if (existente) personaId = existente.id;
+    else {
+      const nueva = { id: crypto.randomUUID(), nombre, guardada: false, saldo_inicial: 0 };
+      nuevas.push(nueva);
+      personaId = nueva.id;
+    }
+  }
+  const monto = parseMonto(f.monto);
+  const errorMonto = errorDeMonto(monto, 1);
+  if (errorMonto) falla('monto', errorMonto);
+  if (!f.cuentaIngreso) falla('cuenta', 'Falta la cuenta');
+  const errorFecha = !f.fecha ? 'Falta la fecha' : f.fecha > hoy() ? 'La fecha no puede ser futura' : errorFechaMovimiento(d, f.fecha);
+  if (errorFecha) falla('fecha', errorFecha);
+  const { posibles, marcados } = estadoDeposito();
+  if (!errorMonto && repartir(posibles, marcados, monto).falta > 0) falla('cubre', 'Lo marcado suma más que el depósito');
+  if (!errorFecha && !nuevas.length && personaId && deudaDe(d, personaId, f.fecha, hoy()).error === 'antes_del_saldado_previo') {
+    falla('fecha', `La fecha no puede ser anterior al último pago con ${nombrePersona(personaId)}`);
+  }
+  if (errores.length > 0) {
+    mostrarErrores(zona, errores);
+    marcarCampos(campos);
+    return;
+  }
+
+  guardando = true;
+  boton.disabled = true;
+  let guardado = false;
+  try {
+    const datos = await cargarDatos();
+    const base = { ...datos, personas: [...datos.personas, ...nuevas] };
+    // Con los datos de este momento: si algo marcado ya no está, no se guarda a ciegas
+    const vigentes = posiblesDe(base, personaId, f.fecha, hoy(), true);
+    if (posibles.some((x) => marcados.includes(x.clave) && vigentes.find((y) => y.clave === x.clave)?.monto !== x.monto)) {
+      throw new Error('Algo cambió mientras escribías. Vuelve a abrir Registrar.');
+    }
+    const cambios = cambiosDeDeposito(base, { personaId, monto, cuentaId: f.cuentaIngreso, fecha: f.fecha, marcados, posibles,
+      nota: f.nota.trim(), pendiente: f.pendiente.trim() });
+    cambios.guardar.unshift(...nuevas.map((obj) => ({ store: 'personas', obj })));
+    const revision = revisarAntesDeGuardar(datos, cambios);
+    if (revision.errores.length > 0) throw Object.assign(new Error(revision.errores[0]), { errores: revision.errores });
+    const final = await confirmarCambios(datos, cambios, { avisos: [revision.aviso] });
+    if (!final) return;
+    const nombre = base.personas.find((p) => p.id === personaId).nombre;
+    const neto = saldoPersona(conCambios(datos, final), personaId);
+    await aplicarConDeshacer(datos, final, `Anotado. ${neto > 0 ? `${nombre} te debe ${clp(neto)}`
+      : neto < 0 ? `Le debes ${clp(-neto)} a ${nombre}` : `Con ${nombre} están a mano`}`);
+    guardado = true;
+    if (otro) {
+      mostrarAvisoPendiente({ arriba: true });
+      await empezarOtro();
+      boton.disabled = false;
+    } else {
+      location.hash = volverA;
+    }
+  } catch (e) {
+    mostrarErrores(zona, e.errores ?? [e.message]);
+  } finally {
+    guardando = false;
+    if (!guardado) boton.disabled = false;
+  }
+}
+
+// Solo para corregir uno ya guardado
 function formPrestamo(redibujar) {
   const opciones = [['', 'Elegir'], ...opcionesPersonas(), [NUEVA, '+ Persona nueva…']];
   return [
     el('section', { class: 'tarjeta filas-gasto' },
       el('div', { 'data-campo': 'persona' },
-        fila('Prestó', selector(f, 'quienPresto', opciones, redibujar)),
+        fila('De', selector(f, 'quienPresto', opciones, redibujar)),
         f.quienPresto === NUEVA && fila('Nombre', inputTexto(f, 'nombrePrestamo'))),
       marcable('cuenta', fila('Cuenta', selector(f, 'cuentaIngreso', opcionesDeCuenta('cuentaIngreso')))),
       selectorFecha(redibujar)),
-    el('p', { class: 'suave nota-seccion' }, 'Queda como deuda con esa persona: no suma a lo libre. Al devolverlo, usa Saldar.'),
+    el('p', { class: 'suave nota-seccion' }, 'Queda a favor de esa persona: no suma a lo libre.'),
     detalleYPorHacer(redibujar),
   ];
 }
@@ -631,7 +811,7 @@ async function aplicarConDeshacer(datos, cambios, texto) {
 
 const datosPorVenir = () => ({
   tipo: f.tipo, monto: parseMonto(f.monto), nombre: f.nota.trim(), categoriaId: f.categoria,
-  vence: f.vence, repite: Boolean(f.vence) && f.cadaMes,
+  vence: f.vence, repite: Boolean(f.vence) && f.cadaMes, personaId: f.personaPlan,
 });
 
 function formPorVenirPlan(redibujar) {
@@ -649,11 +829,13 @@ function formPorVenirPlan(redibujar) {
   // No se pregunta: lo decide la categoría. Al editar, se conserva la marca con que se anotó
   const editado = f.editaPorVenir && pendienteDe(d, f.editaPorVenir);
   const categoria = d.categorias.find((x) => x.id === f.categoria);
-  const marca = esPago && categoria &&
+  const marca = esPago && !f.personaPlan && categoria &&
     ((editado?.categoria_id === categoria.id && editado.tipo_gasto) || categoria.tipo_default);
   return [
     categoriasDe(f.tipo, marca && NOMBRE_TIPO_GASTO[marca], redibujar),
     el('section', { class: 'tarjeta filas-gasto' },
+      fila(esPago ? 'Para' : 'De', selector(f, 'personaPlan',
+        [['', esPago ? 'Mí' : 'Sin persona'], ...opcionesPersonas()], redibujar)),
       fila(esPago ? 'Vence' : 'Fecha',
         el('input', { type: 'date', value: f.vence, oninput: alCambiarFecha, onchange: alCambiarFecha })),
       el('label', { class: 'check' }, repetir, el('span', { class: 'texto-opcion' },
@@ -684,7 +866,8 @@ async function guardarPorVenirPlan(boton, zona) {
       const p = pendienteDe(datos, f.editaPorVenir);
       if (!p) throw new Error('Eso ya no está pendiente');
       const cambio = detalleEscrito(datos, p) !== nuevo.nombre || p.categoria_id !== nuevo.categoriaId ||
-        p.monto_estimado !== nuevo.monto || (p.vence ?? '') !== nuevo.vence;
+        p.monto_estimado !== nuevo.monto || (p.vence ?? '') !== nuevo.vence ||
+        (p.persona_id ?? '') !== nuevo.personaId;
       let alcance = {};
       // Dejar de repetir no necesita preguntar
       if (p.cada_mes && nuevo.repite && cambio) alcance = await preguntarAlcance('Se repite cada mes. ¿Qué cambias?');
@@ -927,6 +1110,10 @@ async function guardarCorreccion(mov, nuevas, comoSiempre, zona) {
 
 async function guardar(boton, zona, otro = false) {
   if (guardando) return;
+  if (!original && f.tipo === 'prestamo') {
+    await guardarDePersona(boton, zona, otro);
+    return;
+  }
   const { errores, campos, falla } = nuevosErrores();
   const nuevas = []; // personas ocasionales nuevas
 
@@ -1119,7 +1306,7 @@ function resumenEdicion() {
     ingreso: categoria ?? 'Ingreso',
     transferencia: 'Transferencia',
     ajuste: 'Ajuste',
-    prestamo: 'Préstamo recibido',
+    prestamo: 'Me pasaron plata',
   };
   const anotado = d.planificados.find((x) => x.id === original.planificado_id);
   const plan = anotado && detalleEscrito(d, anotado);
@@ -1338,6 +1525,7 @@ function dibujar(c) {
   montoInput.addEventListener('input', () => {
     montoInput.closest('.campo')?.classList.remove('con-error');
     actualizarReparto(redibujar);
+    if (!original && f.tipo === 'prestamo') contenedor.querySelector('[data-cubre]')?.replaceWith(zonaCubre());
     pintarResto(zonaResto);
   });
   const zonaResto = el('p', { class: 'suave nota-resto' });
@@ -1346,7 +1534,7 @@ function dibujar(c) {
   const formulario = porVenir ? formPorVenirPlan(redibujar) : {
     gasto: formGasto,
     ingreso: formIngreso,
-    prestamo: formPrestamo,
+    prestamo: original ? formPrestamo : formDePersona,
     transferencia: formTransferencia,
     ajuste: formAjuste,
   }[f.tipo](redibujar);
@@ -1459,6 +1647,7 @@ function partirDesdePorVenir(opciones) {
     f.nota = detalleEscrito(d, p);
     f.vence = p.vence ?? '';
     f.cadaMes = Boolean(p.cada_mes);
+    f.personaPlan = p.persona_id ?? '';
     return true;
   }
   f.resuelve = p.id;
@@ -1470,6 +1659,7 @@ function partirDesdePorVenir(opciones) {
     // La guardada al anotarlo se usa solo si la categoría no existe
     if (!cat) f.cuentaGasto = p.cuenta_id;
     f.cuentaElegida = true;
+    if (p.persona_id) f.para = [participante(p.persona_id)];
   } else {
     // Viene la cuenta que tenía o, si no, la de ingresos de Ajustes; se puede cambiar al recibirlo
     f.cuentaIngreso = p.cuenta_id ?? d.config.find((x) => x.clave === 'cuenta_ingresos_id')?.valor ?? '';
@@ -1517,6 +1707,12 @@ export function abrirRegistrar(c, datos, opciones = {}) {
     volverA = rutaDeVuelta(['#/pendientes', '#/movimientos', '#/personas', '#/mas', '#/ajustes', '#/clases', '#/plan'],
       '#/inicio');
     if (opciones.nuevoPorVenir) f.cuando = 'por_venir';
+    // Desde la ficha de una persona: pagué algo para ella, o me pasó plata
+    if (opciones.para && nombrePersona(opciones.para)) f.para = [participante(opciones.para)];
+    if (opciones.de && nombrePersona(opciones.de)) {
+      f.tipo = 'prestamo';
+      f.quienPresto = opciones.de;
+    }
     if (opciones.resolver || opciones.editarPorVenir) {
       volverA = '#/pendientes';
       if (!partirDesdePorVenir(opciones)) {
@@ -1537,7 +1733,7 @@ export function abrirRegistrar(c, datos, opciones = {}) {
     }
     // Un movimiento nuevo abierto sin nada de otra pantalla: vuelve lo que habías dejado a medias
     const traeDeOtraPantalla = opciones.monto || opciones.categoria || opciones.nuevoPorVenir
-      || opciones.resolver || opciones.editarPorVenir;
+      || opciones.para || opciones.de || opciones.resolver || opciones.editarPorVenir;
     recuperado = !traeDeOtraPantalla && recuperarBorrador();
     borradorIntacto = Boolean(traeDeOtraPantalla);
     // El monto de «¿Me alcanza?» se usa una vez: si quedara en la dirección, al recargar pisaría lo que cambiaste
