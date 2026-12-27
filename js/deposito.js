@@ -1,7 +1,7 @@
 // «Me pasó plata»: lo que entra de una persona y qué cubre. Puede ser algo por recibir (como una mesada),
 // lo que te debe, o plata de más, que queda a su favor (le debes eso hasta que pagues algo para ella).
 // Funciones puras, sin pantalla ni base de datos.
-import { faltaPlanificado } from './calc.js';
+import { faltaPlanificado, montoHasta, periodoActual, saldoPersona } from './calc.js';
 import { resolverPorVenir } from './porvenir.js';
 import { eventosDePersona, libroSiCalza, propuestaSaldado, errorFechaSaldado } from './libro.js';
 import { fechaPartida } from './clases.js';
@@ -104,6 +104,28 @@ export function cambiosDeDeposito(datos, { personaId, monto, cuentaId, fecha, ma
     if (pendiente && i === 0) Object.assign(obj, { pendiente, pendiente_hecho: false });
   });
   return { guardar, eliminar: [] };
+}
+
+// ---------- Lo que hay que pedirle ----------
+
+// Hasta el cierre del periodo (como el Libre estimado): lo que ya te debe, lo que vas a pagar por la persona
+// y lo por recibir de ella. Un saldo a su favor se resta. null: sin plan, o no hay nada por venir
+export function paraPedirle(datos, personaId, hoy) {
+  const persona = datos.personas.find((p) => p.id === personaId);
+  const periodo = periodoActual(datos);
+  if (!persona || !periodo) return null;
+  const hasta = periodo.cierre_estimado > hoy ? periodo.cierre_estimado : hoy;
+  const filas = (tipo, esSuyo) => datos.planificados.filter((p) => p.tipo === tipo && esSuyo(p))
+    .map((p) => ({ nombre: p.nombre, vence: p.vence, monto: montoHasta(datos, p, hasta),
+      // Un mensual atrasado cuenta una vez por cada mes que entra
+      repetido: Boolean(p.cada_mes) && montoHasta(datos, p, hasta) > faltaPlanificado(datos, p) }))
+    .filter((x) => x.monto > 0)
+    .sort((a, b) => (a.vence ?? '9999').localeCompare(b.vence ?? '9999'));
+  const porPagar = filas('gasto', (p) => p.persona_id === personaId);
+  const porRecibir = filas('ingreso', (p) => esDePersona(p, persona));
+  if (porPagar.length === 0 && porRecibir.length === 0) return null;
+  const saldo = saldoPersona(datos, personaId);
+  return { hasta, saldo, porPagar, porRecibir, total: saldo + suma(porPagar) + suma(porRecibir) };
 }
 
 // ---------- Gastos que eran para otra persona ----------

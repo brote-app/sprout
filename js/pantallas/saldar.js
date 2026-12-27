@@ -4,6 +4,7 @@ import { el, clp, hoy, parseMonto, esMonto, campo, selector, mostrarErrores, mos
 import { cargarDatos, aplicarCambios } from '../db.js';
 import { fechaPartida, esEstudiante, cuentaDePagoDeEstudiantes } from '../clases.js';
 import * as libros from '../libro.js';
+import { paraPedirle } from '../deposito.js';
 import { fechaCorta, inputMiles } from './primer-uso.js';
 import { confirmarCambios, devolverAjustes, avisarAntesDeGuardar } from '../componentes/antes-de-guardar.js';
 
@@ -30,6 +31,27 @@ function plegable(clave, porDefecto, titulo, contenido) {
   return el('details', { class: 'tarjeta', open: plegados.get(clave) ?? porDefecto,
     ontoggle: (e) => { plegados.set(clave, e.currentTarget.open); } },
   el('summary', {}, titulo), ...contenido);
+}
+
+// ---------- Lo que hay que pedirle ----------
+
+function tarjetaParaPedirle(d, persona, hoyF) {
+  const r = paraPedirle(d, persona.id, hoyF);
+  if (!r) return null;
+  const fila = (nombre, monto, detalle) => el('div', { class: 'fila-mov' },
+    el('span', { class: 'texto-mov' }, el('span', {}, nombre), detalle && el('span', { class: 'suave detalle' }, detalle)),
+    el('span', { class: 'monto-mov' }, monto));
+  const bloque = (titulo, filas) => filas.length > 0 && [el('p', { class: 'titulo-bloque' }, titulo),
+    el('div', { class: 'lista' }, filas.map((x) => fila(x.nombre, clp(x.monto),
+      [x.vence && fechaCorta(x.vence, hoyF), x.repetido && 'incluye varios meses'].filter(Boolean).join(' · '))))];
+  return el('section', { class: 'tarjeta' },
+    el('p', { class: 'suave' }, `Para pedirle · hasta el ${fechaCorta(r.hasta, hoyF)}`),
+    el('p', { class: 'numero-medio' }, clp(Math.max(r.total, 0))),
+    r.total <= 0 && el('p', { class: 'suave' }, 'Con su saldo a favor alcanza.'),
+    r.saldo !== 0 && el('div', { class: 'lista' },
+      fila(r.saldo > 0 ? 'Ya te debe' : 'Su saldo a favor', `${r.saldo < 0 ? '−' : ''}${clp(Math.abs(r.saldo))}`)),
+    bloque(`Vas a pagar por ${persona.nombre}`, r.porPagar),
+    bloque('Por recibir', r.porRecibir));
 }
 
 // ---------- Detalle ----------
@@ -126,6 +148,7 @@ export function detallePlan(c, d, id, datosOpcionales) {
       abiertas.length > 0 && libro.neto <= 0 && el('a', { href: `#/personas/${id}/saldar`, class: 'boton ancho-enlace' },
         libro.neto < 0 ? 'Le pagué' : 'Saldar')),
     zona,
+    tarjetaParaPedirle(d, persona, hoyF),
     abiertas.length > 0 && plegable(`${id}|detalle`, true, 'Detalle',
       [lado('me_debe', 'Me debe'), lado('le_debo', 'Le debo')].flat().filter(Boolean)),
     saldados.length > 0 && plegable(`${id}|saldados`, false, 'Saldados',
