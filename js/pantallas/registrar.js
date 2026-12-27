@@ -1161,7 +1161,7 @@ const fotoDelFormulario = () => {
 export function haySinGuardar() {
   if (!f || guardadoYa || !contenedor?.isConnected || fotoAlAbrir === null) return false;
   if (original || f.editaPorVenir || f.resuelve) return fotoDelFormulario() !== fotoAlAbrir;
-  return f.monto !== '' || f.nota !== '' || (f.nombrePlan ?? '') !== '';
+  return !/^[0.]*$/.test(f.monto) || f.nota !== '' || (f.nombrePlan ?? '') !== '';
 }
 
 // ¿El formulario abierto es un gasto o ingreso nuevo? Solo ese tiene un borrador propio (la misma regla de anotarBorrador).
@@ -1252,10 +1252,13 @@ document.addEventListener('keydown', (ev) => {
   guardarConEnter();
 });
 
-// Un movimiento nuevo y sin monto: el teclado numérico queda listo para escribirlo
-function enfocarMonto() {
-  if (original || f.monto !== '') return;
-  contenedor.querySelector('.monto-grande')?.focus({ preventScroll: true });
+// Un movimiento nuevo: el teclado numérico queda listo para escribir el monto. Con uno ya puesto (por ejemplo,
+// al resolver algo por venir) no, salvo que sea lo que habías dejado a medias: ahí el cursor va al final
+function enfocarMonto(aMedias = false) {
+  if (original || (f.monto !== '' && !aMedias)) return;
+  const monto = contenedor.querySelector('.monto-grande');
+  monto?.focus({ preventScroll: true });
+  monto?.setSelectionRange(monto.value.length, monto.value.length);
 }
 
 // "Guardar y agregar otro": la pantalla queda como recién abierta, con los datos al día
@@ -1469,7 +1472,12 @@ function partirDesdePorVenir(opciones) {
 // { resolver: id } o { editarPorVenir: id } desde Pendientes; { nuevoPorVenir } para anotar algo;
 // { monto, categoria } cuando viene de «¿Me alcanza?»
 export async function renderRegistrar(c, opciones = {}) {
-  d = await cargarDatos();
+  abrirRegistrar(c, await cargarDatos(), opciones);
+}
+
+// Lo mismo con los datos ya leídos, sin esperar nada: así el teclado de iPhone se abre en el mismo toque (ver app.js)
+export function abrirRegistrar(c, datos, opciones = {}) {
+  d = datos;
   original = null;
   volverA = '#/inicio';
   let recuperado = false; // si vuelve un borrador, se avisa
@@ -1532,5 +1540,5 @@ export async function renderRegistrar(c, opciones = {}) {
   dibujar(c);
   fotoAlAbrir = fotoDelFormulario();
   if (recuperado) mostrarAviso('Volvió lo que estabas escribiendo.', null, { arriba: true });
-  enfocarMonto();
+  enfocarMonto(recuperado);
 }

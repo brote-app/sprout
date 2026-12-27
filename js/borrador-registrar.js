@@ -9,7 +9,8 @@ const TIPOS = ['gasto', 'ingreso'];
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const MONTO = /^\d[\d.]{0,19}$/; // lo que deja escribir el campo: dígitos y puntos de miles
 
-const montoDe = (v) => (typeof v === 'string' && MONTO.test(v) ? v : '');
+// Un 0 es como no haber escrito nada: no deja un movimiento a medias
+const montoDe = (v) => (typeof v === 'string' && MONTO.test(v) && !/^[0.]*$/.test(v) ? v : '');
 const notaDe = (v) => (typeof v === 'string' ? v : '');
 
 const MODOS = ['iguales', 'proporciones', 'montos'];

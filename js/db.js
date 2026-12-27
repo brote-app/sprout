@@ -471,6 +471,8 @@ export async function reemplazarTodo(datos) {
       for (const r of datos[n]) store.add(r); // add: un identificador repetido anula todo
     }
   }));
+  // Lo que alguien tuviera leído de antes ya no sirve (no es un cambio que respaldar)
+  globalThis.dispatchEvent?.(new Event('sprout:reemplazo'));
 }
 
 export async function pedirPersistencia() {

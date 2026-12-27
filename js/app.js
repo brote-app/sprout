@@ -3,7 +3,7 @@ import { el, chevron, confirmar, cancelarPreguntas, mostrarAvisoPendiente, regis
 import { pantallaSinPlan } from './respaldo.js';
 import { iniciarRespaldoAutomatico } from './respaldo-drive.js';
 import { renderPrimerUso } from './pantallas/primer-uso.js';
-import { renderRegistrar, haySinGuardar, esMovimientoNuevo } from './pantallas/registrar.js';
+import { renderRegistrar, abrirRegistrar, haySinGuardar, esMovimientoNuevo } from './pantallas/registrar.js';
 import { borrarBorrador } from './borrador-registrar.js';
 import { renderInicioPlan } from './pantallas/inicio.js';
 import { renderMovimientos } from './pantallas/movimientos.js';
@@ -145,20 +145,62 @@ async function mostrarRuta() {
   }
 }
 
-// iPhone abre el teclado solo si el cursor llega a un campo dentro del mismo toque, y Registrar tarda un poco en
-// dibujarse. Al tocar «Registrar», un campo invisible recibe el cursor al tiro y el monto lo toma después
-let tecladoPuente = null;
-function soltarTecladoPuente() {
-  tecladoPuente?.remove();
-  tecladoPuente = null;
+// Qué botón de la barra queda marcado y si se ofrece volver a un cierre a medias
+function marcarPantalla(nombre, ruta, params) {
+  const pantalla = RUTAS[nombre];
+  barra.hidden = Boolean(pantalla.sinBarra);
+  // Resolver o editar algo por venir se hace en Registrar, pero es parte de Pendientes
+  const marcada = ['resolver', 'editar-porvenir'].includes(params[0]) ? 'mas' : pantalla.grupo ?? ruta;
+  for (const boton of barra.querySelectorAll('a')) {
+    boton.classList.toggle('activa', boton.dataset.ruta === marcada);
+  }
+
+  const paso = cierreEnCurso();
+  volverAlCierre.hidden = !paso || nombre === 'cierre' || Boolean(pantalla.sinBarra);
+  volverAlCierre.textContent = `‹ Volver al cierre (paso ${paso} de 4)`;
 }
+
+// ---------- Registrar al tiro ----------
+// iPhone abre el teclado solo si el campo recibe el cursor dentro del mismo toque. Leer la base tarda más que eso,
+// así que los datos se dejan leídos de antes: al tocar «Registrar», la pantalla se dibuja y el monto recibe el
+// cursor ahí mismo. Si los datos todavía no están listos, se abre como siempre (sin teclado)
+let datosListos = null;
+let lectura = 0;
+async function dejarDatosListos() {
+  datosListos = null;
+  const esta = ++lectura;
+  try {
+    const datos = await cargarDatos();
+    if (esta === lectura && datos.periodos.length > 0) datosListos = datos; // si cambió algo mientras leía, no sirve
+  } catch {
+    // sin datos listos, Registrar los lee al abrirse
+  }
+}
+window.addEventListener('sprout:cambio', dejarDatosListos);
+window.addEventListener('sprout:reemplazo', dejarDatosListos); // se restauró un respaldo
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') dejarDatosListos(); });
+
+let yaDibujada = false;
 document.addEventListener('click', (ev) => {
-  if (!ev.target.closest?.('a[href="#/registrar"]') || location.hash.startsWith('#/registrar')) return;
-  if (haySinGuardar()) return; // primero se pregunta si se descarta
-  soltarTecladoPuente();
-  tecladoPuente = el('input', { type: 'text', inputmode: 'numeric', class: 'teclado-puente', 'aria-hidden': 'true', tabindex: '-1' });
-  document.body.append(tecladoPuente);
-  tecladoPuente.focus({ preventScroll: true });
+  const enlace = ev.target.closest?.('a[href="#/registrar"]');
+  if (!enlace || !datosListos || ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+  if (esRegistrar(location.hash)) return; // desde otro formulario, primero se pregunta si se descarta
+  ev.preventDefault();
+  const oldURL = location.href;
+  history.pushState(null, '', '#/registrar');
+  // Las pantallas que esperan un cambio de dirección se enteran igual; la de ahora ya se dibuja aquí
+  yaDibujada = true;
+  window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: location.href }));
+  registrarRuta(location.hash);
+  marcarPantalla('registrar', 'registrar', []);
+  contenedor.replaceChildren();
+  try {
+    abrirRegistrar(contenedor, datosListos);
+  } catch (e) {
+    contenedor.replaceChildren(el('p', { class: 'error' }, `Error: ${e.message}`));
+  }
+  window.scrollTo(0, 0);
+  mostrarAvisoPendiente();
 });
 
 async function dibujarRuta() {
@@ -194,17 +236,7 @@ async function dibujarRuta() {
 
   const nombre = Object.hasOwn(RUTAS, ruta) ? ruta : 'inicio';
   const pantalla = RUTAS[nombre];
-
-  barra.hidden = Boolean(pantalla.sinBarra);
-  // Resolver o editar algo por venir se hace en Registrar, pero es parte de Pendientes
-  const marcada = ['resolver', 'editar-porvenir'].includes(params[0]) ? 'mas' : pantalla.grupo ?? ruta;
-  for (const boton of barra.querySelectorAll('a')) {
-    boton.classList.toggle('activa', boton.dataset.ruta === marcada);
-  }
-
-  const paso = cierreEnCurso();
-  volverAlCierre.hidden = !paso || nombre === 'cierre' || Boolean(pantalla.sinBarra);
-  volverAlCierre.textContent = `‹ Volver al cierre (paso ${paso} de 4)`;
+  marcarPantalla(nombre, ruta, params);
 
   contenedor.replaceChildren();
   try {
@@ -212,9 +244,9 @@ async function dibujarRuta() {
   } catch (e) {
     contenedor.replaceChildren(el('p', { class: 'error' }, `Error: ${e.message}`));
   }
-  soltarTecladoPuente();
   window.scrollTo(0, 0);
   mostrarAvisoPendiente();
+  dejarDatosListos();
 }
 
 // Si dejas Registrar con algo escrito, se pregunta antes. Con «Cancelar» se vuelve atrás sin dibujar la pantalla
@@ -238,6 +270,8 @@ function moverPosicion() {
 
 window.addEventListener('hashchange', async (ev) => {
   const llegoAtras = moverPosicion();
+  const dibujar = !yaDibujada;
+  yaDibujada = false;
   if (volviendoAtras) {
     volviendoAtras = false;
     return;
@@ -256,7 +290,7 @@ window.addEventListener('hashchange', async (ev) => {
   // Se dejó el formulario: sus preguntas (¿es otro?, ¿es un pago anotado?, ¿eliminar?) se cancelan.
   // Mientras está abierta la de descartar no se toca nada
   if (esRegistrar(ev.oldURL) && !preguntandoDescarte) cancelarPreguntas();
-  mostrarRuta();
+  if (dibujar) mostrarRuta();
 });
 // Sin rebote: en iPhone, una pantalla que cabe entera no se debería poder arrastrar.
 // Solo se frena cuando lo que se toca no está dentro de algo que se desplace (una lista, una tabla ancha)
