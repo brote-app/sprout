@@ -49,11 +49,21 @@ function cuentaPropuesta(datos, categoriaId) {
   return categoria?.cuenta_id ?? datos.config.find((c) => c.clave === 'billetera_id')?.valor;
 }
 
-// f: { tipo, monto, nombre, categoriaId, vence, repite }
+// El detalle es opcional: sin él, algo por venir se llama como su categoría y un traspaso, como sus cuentas
+export function nombreSinDetalle(datos, { tipo, categoria_id, cuenta_id, cuenta_destino_id }) {
+  const nombre = (lista, id) => lista.find((x) => x.id === id)?.nombre ?? '';
+  if (tipo === 'traspaso') return `${nombre(datos.cuentas, cuenta_id)} → ${nombre(datos.cuentas, cuenta_destino_id)}`;
+  return tipo === 'tramite' ? '' : nombre(datos.categorias, categoria_id);
+}
+
+// Lo que se escribió como detalle ('' si el nombre es el que le puso la app)
+export const detalleEscrito = (datos, p) => (p.nombre === nombreSinDetalle(datos, p) ? '' : p.nombre);
+
+// f: { tipo, monto, nombre, categoriaId, vence, repite }. nombre puede venir vacío
 // Un gasto de una categoría de presupuesto va dentro del presupuesto; uno de libre se reserva aparte
 export function crearPorVenir(datos, f, hoy) {
   const r = {
-    id: nuevoId(), mes: mesDe(f.vence || hoy), nombre: f.nombre.trim(), tipo: f.tipo,
+    id: nuevoId(), mes: mesDe(f.vence || hoy), nombre: f.nombre.trim() || nombreSinDetalle(datos, { tipo: f.tipo, categoria_id: f.categoriaId }), tipo: f.tipo,
     categoria_id: f.categoriaId, monto_estimado: f.monto, estado: 'pendiente',
   };
   if (f.tipo === 'gasto') {
@@ -166,7 +176,7 @@ export function corregirResuelto(datos, antes, m) {
 // y la siguiente se programa como estaba
 export function editarPorVenir(datos, p, f, { soloEstaVez = false } = {}) {
   const r = {
-    ...p, nombre: f.nombre.trim(), categoria_id: f.categoriaId, monto_estimado: f.monto,
+    ...p, nombre: f.nombre.trim() || nombreSinDetalle(datos, { tipo: p.tipo, categoria_id: f.categoriaId }), categoria_id: f.categoriaId, monto_estimado: f.monto,
     vence: f.vence || undefined, mes: f.vence ? mesDe(f.vence) : p.mes,
   };
   if (r.tipo === 'gasto' && f.categoriaId !== p.categoria_id) {
@@ -245,8 +255,8 @@ export const listaPorVenir = (datos, hoy) => separar(datos, hoy, esPorVenir);
 export const listaPorHacer = (datos, hoy) => separar(datos, hoy, esDeHacer);
 
 // f: { tipo, nombre, monto, origen, destino, vence, repite }
-function conDatosDeHacer(r, f) {
-  r.nombre = f.nombre.trim();
+function conDatosDeHacer(datos, r, f) {
+  r.nombre = f.nombre.trim() || nombreSinDetalle(datos, { tipo: r.tipo, cuenta_id: f.origen, cuenta_destino_id: f.destino });
   r.vence = f.vence || undefined;
   if (r.tipo === 'traspaso') {
     r.monto_estimado = f.monto;
@@ -257,7 +267,7 @@ function conDatosDeHacer(r, f) {
 }
 
 export function crearPorHacer(datos, f, hoy) {
-  const r = conDatosDeHacer({
+  const r = conDatosDeHacer(datos, {
     id: nuevoId(), mes: mesDe(f.vence || hoy), tipo: f.tipo, monto_estimado: 0, estado: 'pendiente',
   }, f);
   if (f.vence && f.repite) {
@@ -268,8 +278,8 @@ export function crearPorHacer(datos, f, hoy) {
 }
 
 // El tipo no cambia al editar. soloEstaVez: como en editarPorVenir
-export function editarPorHacer(p, f, { soloEstaVez = false } = {}) {
-  const r = conDatosDeHacer({ ...p, mes: f.vence ? mesDe(f.vence) : p.mes }, f);
+export function editarPorHacer(datos, p, f, { soloEstaVez = false } = {}) {
+  const r = conDatosDeHacer(datos, { ...p, mes: f.vence ? mesDe(f.vence) : p.mes }, f);
   return conRepeticion(p, r, f, soloEstaVez);
 }
 

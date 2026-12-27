@@ -2917,23 +2917,6 @@ button.fila-pendiente-nueva {
 }
 
 /* El formulario de por venir tiene más campos: más bajo, para llegar a «Guardar» sin bajar casi nada */
-.registrar.compacto .pestanas {
-  margin-bottom: var(--esp-2);
-}
-
-.registrar.compacto .monto-grande {
-  font-size: var(--texto-l);
-  padding-block: var(--esp-2);
-}
-
-.registrar.compacto .campo {
-  margin-bottom: var(--esp-2);
-}
-
-.registrar.compacto .check {
-  margin-bottom: var(--esp-2);
-}
-
 .subtitulo-pendientes + .lista-pendientes {
   margin-top: 0;
 }
@@ -2944,11 +2927,6 @@ button.fila-pendiente-nueva {
 
 .titulo-pendientes {
   margin-bottom: var(--esp-3);
-}
-
-.registrar.compacto .nota-seccion {
-  margin-top: 0;
-  font-size: var(--texto-s);
 }
 
 /* =========================================================
@@ -3519,7 +3497,7 @@ a.tarjeta.linea-aviso {
   font-weight: 700;
 }
 
-.registrar.de-gasto .monto-grande {
+.registrar .monto-grande {
   min-width: 0;
   font-size: var(--texto-l);
   padding-block: var(--esp-2);
@@ -3945,11 +3923,6 @@ body:has(#app > .inicio)::before {
 }
 
 /* Ideas: el bloc de notas para modificar la app */
-.caja-ideas {
-  min-height: 55vh;
-  line-height: 1.5;
-}
-
 .estado-ideas {
   min-height: 1.4em;
   margin-top: var(--esp-2);
@@ -3989,4 +3962,90 @@ body:has(#app > .inicio)::before {
 .tarjeta.atrasados .titulo-grupo {
   margin: var(--esp-2) 0;
   color: var(--color-negativo);
+}
+
+/* Registrar: «Repetir cada mes» dentro de la tarjeta de fecha */
+.filas-gasto .check {
+  min-height: 48px;
+  margin: 0;
+}
+
+/* =========================================================
+   Ideas: texto, casillas y subtítulos en la misma hoja
+   ========================================================= */
+
+/* Los botones quedan arriba al bajar: abajo los taparía el teclado */
+.botones-ideas {
+  position: sticky;
+  top: env(safe-area-inset-top);
+  z-index: 5;
+  display: flex;
+  gap: var(--esp-2);
+  padding-block: var(--esp-2);
+}
+
+.botones-ideas .boton {
+  flex: 1;
+  margin: 0;
+}
+
+.hoja-ideas {
+  min-height: 55vh;
+  padding: var(--esp-3);
+  cursor: text;
+}
+
+.hoja-ideas textarea {
+  display: block;
+  padding: var(--esp-1) 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  line-height: 1.5;
+  resize: none;
+  overflow: hidden;
+}
+
+.hoja-ideas textarea:focus,
+.hoja-ideas textarea:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.hoja-ideas .idea-titulo {
+  margin-top: var(--esp-2);
+  font-family: var(--fuente-titulos, inherit);
+  font-size: var(--texto-l);
+  font-weight: 700;
+}
+
+.idea-tarea {
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr);
+  align-items: start;
+}
+
+.hoja-ideas .idea-titulo,
+.hoja-ideas .idea-tarea textarea {
+  scroll-margin: 80px 0 110px;
+}
+
+/* La zona para el dedo es más grande que la casilla */
+.marca-idea {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  cursor: pointer;
+}
+
+.marca-idea input[type='checkbox'] {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--color-brote);
+}
+
+.idea-tarea.hecha textarea {
+  color: var(--color-texto-suave);
+  text-decoration: line-through;
 }

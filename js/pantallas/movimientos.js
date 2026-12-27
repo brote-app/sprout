@@ -3,6 +3,7 @@ import { el, clp, hoy, MESES, selector, botonMontos } from '../ui.js';
 import { cargarDatos } from '../db.js';
 import { mesDe, mesSiguiente, mesAnterior, miParte, MES_INICIO } from '../calc.js';
 import { ingresosPorClases } from '../clases.js';
+import { detalleEscrito } from '../porvenir.js';
 import { fechaCorta } from './primer-uso.js';
 
 const DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
@@ -186,7 +187,8 @@ function fila(m, d) {
   }
   if (m.planificado_id) {
     const p = d.planificados.find((x) => x.id === m.planificado_id);
-    if (p) detalles.push(`anotado: ${p.nombre}`);
+    // Sin detalle propio se llama igual que la categoría: no se repite
+    if (p && detalleEscrito(d, p)) detalles.push(`anotado: ${p.nombre}`);
   }
   if (m.clase) {
     detalles.push(`${persona(m.persona_id)} · clase del ${fechaCorta(m.clase.fecha, hoy())}`,
@@ -250,7 +252,7 @@ function seccionFiltros(d, redibujar, pintarLista) {
       el('label', { class: 'campo busqueda' },
         el('span', { class: 'etiqueta' }, 'Buscar'),
         el('input', {
-          type: 'search', value: f.texto, placeholder: 'Nota, categoría, persona o monto',
+          type: 'search', value: f.texto, placeholder: 'Detalle, categoría, persona o monto',
           autocomplete: 'off', enterkeyhint: 'search',
           oninput: (e) => { f.texto = e.target.value; pintarLista(); },
         })),

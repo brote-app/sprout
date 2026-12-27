@@ -4,6 +4,7 @@ import { cargarDatos, aplicarCambios } from '../db.js';
 import { faltaPlanificado, MES_INICIO, cifrasPeriodo, miParte } from '../calc.js';
 import {
   sugerenciaParaBilletera, crearPorVenir, resolverPorVenir, borrarMovimientoResuelto, editarPorVenir, quitarPorVenir,
+  crearPorHacer, detalleEscrito,
   inverso, coincidencias, coincidenciasDeTraspaso, corregirResuelto, quedaDelResto, siEsMenor, seDescontaba,
 } from '../porvenir.js';
 import { formPorHacer, preguntarAlcance } from './pendientes.js';
@@ -58,7 +59,6 @@ function formularioInicial() {
     verRecordar: false,
     // «Por venir»: en vez de un movimiento, se anota algo por pagar o recibir
     cuando: 'ya', // 'ya' | 'por_venir'
-    nombrePlan: '',
     verFecha: false, // mostrar el calendario ("Otra fecha")
     verReparto: false, // «Reparto y deudas» abierto; parte plegado, con su resumen
     // Gasto
@@ -430,19 +430,22 @@ function actualizarReparto(redibujar) {
   contenedor.querySelector('[data-reparto]')?.replaceWith(seccionReparto(redibujar));
 }
 
-// "+ Nota" y "+ Por hacer": el campo aparece recién al tocar su enlace
-function notaYRecordatorio(redibujar) {
-  const conNota = f.verNota || f.nota !== '';
-  const conRecordar = f.tipo === 'gasto' && (f.verRecordar || f.pendiente !== '');
+// «+ Detalle» y «+ Por hacer», iguales en todos: el campo aparece al tocar su enlace, con el cursor adentro
+function detalleYPorHacer(redibujar) {
+  const conDetalle = f.verNota || f.nota !== '';
+  const conRecordar = f.verRecordar || f.pendiente !== '';
+  const abrir = (cual, clave) => () => {
+    f[cual] = true;
+    redibujar();
+    contenedor.querySelector(`[data-campo="${clave}"] input`)?.focus();
+  };
   return [
-    conNota && campo('Nota', inputTexto(f, 'nota')),
-    conRecordar && campo('Por hacer', inputTexto(f, 'pendiente', { placeholder: 'Ej. pedir la boleta' })),
-    el('div', { class: 'enlaces' },
-      !conNota && el('button', { type: 'button', class: 'enlace',
-        onclick: () => { f.verNota = true; redibujar(); } }, '+ Nota'),
-      f.tipo === 'gasto' && !conRecordar && el('button', { type: 'button', class: 'enlace',
-        onclick: () => { f.verRecordar = true; redibujar(); } }, '+ Por hacer'),
-    ),
+    conDetalle && marcable('nota', campo('Detalle', inputTexto(f, 'nota', { autocomplete: 'off' }))),
+    conRecordar && marcable('pendiente', campo('Por hacer',
+      inputTexto(f, 'pendiente', { autocomplete: 'off', placeholder: 'Ej. pedir la boleta' }))),
+    (!conDetalle || !conRecordar) && el('div', { class: 'enlaces' },
+      !conDetalle && el('button', { type: 'button', class: 'enlace', onclick: abrir('verNota', 'nota') }, '+ Detalle'),
+      !conRecordar && el('button', { type: 'button', class: 'enlace', onclick: abrir('verRecordar', 'pendiente') }, '+ Por hacer')),
   ];
 }
 
@@ -475,20 +478,20 @@ function formGasto(redibujar) {
     : f.tipoGasto === 'fuera' ? 'Libre' : NOMBRE_TIPO_GASTO[f.tipoGasto];
 
   return [
-    categoriasDeGasto(cuentaEn, redibujar, alElegir),
+    categoriasDe('gasto', cuentaEn, redibujar, alElegir),
     el('section', { class: 'tarjeta filas-gasto' },
       filasPago(redibujar),
       selectorFecha(redibujar),
       seccionReparto(redibujar)),
-    notaYRecordatorio(redibujar),
+    detalleYPorHacer(redibujar),
   ];
 }
 
 // El título dice de dónde descuenta y lleva «Ver todas»; abajo, las seis a la vista
-function categoriasDeGasto(cuentaEn, redibujar, alElegir) {
-  const activas = d.categorias.filter((c) => c.activa && c.aplica_a === 'gasto');
+function categoriasDe(aplicaA, cuentaEn, redibujar, alElegir = () => {}) {
+  const activas = d.categorias.filter((c) => c.activa && c.aplica_a === aplicaA);
   // El enlace solo hace falta si hay más categorías que las de la cuadrícula
-  const hayMas = activas.length > MAS_USADAS && masUsadas(d.movimientos, 'gasto', activas, true);
+  const hayMas = activas.length > MAS_USADAS && masUsadas(d.movimientos, aplicaA, activas, true);
   return el('div', { class: 'campo categorias-gasto', 'data-campo': 'categoria' },
     el('div', { class: 'titulo-categorias' },
       el('span', { class: 'etiqueta' }, 'Categoría',
@@ -496,7 +499,7 @@ function categoriasDeGasto(cuentaEn, redibujar, alElegir) {
       hayMas && el('button', { type: 'button', class: 'enlace',
         onclick: () => { f.verTodasCategorias = !f.verTodasCategorias; redibujar(); } },
       f.verTodasCategorias ? 'Ver menos' : 'Ver todas ›')),
-    selectorCategoria('gasto', redibujar, alElegir, true));
+    selectorCategoria(aplicaA, redibujar, alElegir, true));
 }
 
 // Dentro de Ingreso: lo que entra puede ser un ingreso o un préstamo que hay que devolver
@@ -509,32 +512,33 @@ function queEntra(redibujar) {
     f.abiertoCategorias = false;
     redibujar();
   };
-  return grupo('Qué entra', el('div', { class: 'segmentado' }, [['ingreso', 'Un ingreso'], ['prestamo', 'Un préstamo']]
+  return el('div', { class: 'segmentado pestanas', 'aria-label': 'Qué entra', role: 'group' }, [['ingreso', 'Un ingreso'], ['prestamo', 'Un préstamo']]
     .map(([tipo, texto]) => el('button', { type: 'button', class: f.tipo === tipo ? 'activo' : null,
-      'aria-pressed': String(f.tipo === tipo), onclick: elegir(tipo) }, texto))), 'tipo');
+      'aria-pressed': String(f.tipo === tipo), onclick: elegir(tipo) }, texto)));
 }
 
 function formIngreso(redibujar) {
   return [
-    queEntra(redibujar),
-    grupo('Categoría', selectorCategoria('ingreso', redibujar, () => {}), 'categoria'),
-    marcable('cuenta', campo('Cuenta', selector(f, 'cuentaIngreso',
-      f.resuelve ? [['', 'Elegir'], ...cuentasActivas()] : opcionesDeCuenta('cuentaIngreso')))),
-    notaYRecordatorio(redibujar),
+    categoriasDe('ingreso', null, redibujar),
+    el('section', { class: 'tarjeta filas-gasto' },
+      marcable('cuenta', fila('Cuenta', selector(f, 'cuentaIngreso',
+        f.resuelve ? [['', 'Elegir'], ...cuentasActivas()] : opcionesDeCuenta('cuentaIngreso')))),
+      selectorFecha(redibujar)),
+    detalleYPorHacer(redibujar),
   ];
 }
 
 function formPrestamo(redibujar) {
   const opciones = [['', 'Elegir'], ...opcionesPersonas(), [NUEVA, '+ Persona nueva…']];
   return [
-    queEntra(redibujar),
-    el('div', { class: 'campo', 'data-campo': 'persona' },
-      el('span', { class: 'etiqueta' }, '¿Quién te prestó?'),
-      selector(f, 'quienPresto', opciones, redibujar),
-      f.quienPresto === NUEVA && inputTexto(f, 'nombrePrestamo', { placeholder: 'Nombre' })),
-    marcable('cuenta', campo('Cuenta donde entra', selector(f, 'cuentaIngreso', opcionesDeCuenta('cuentaIngreso')))),
+    el('section', { class: 'tarjeta filas-gasto' },
+      el('div', { 'data-campo': 'persona' },
+        fila('Prestó', selector(f, 'quienPresto', opciones, redibujar)),
+        f.quienPresto === NUEVA && fila('Nombre', inputTexto(f, 'nombrePrestamo'))),
+      marcable('cuenta', fila('Cuenta', selector(f, 'cuentaIngreso', opcionesDeCuenta('cuentaIngreso')))),
+      selectorFecha(redibujar)),
     el('p', { class: 'suave nota-seccion' }, 'Queda como deuda con esa persona: no suma a lo libre. Al devolverlo, usa Saldar.'),
-    notaYRecordatorio(redibujar),
+    detalleYPorHacer(redibujar),
   ];
 }
 
@@ -556,18 +560,22 @@ function sugerenciaDeTraspaso(redibujar) {
 
 function formTransferencia(redibujar) {
   return [
-    marcable('cuentas', campo('Desde', selector(f, 'origen', opcionesDeCuenta('origen')))),
-    marcable('cuentas', campo('Hacia', selector(f, 'destino', opcionesDeCuenta('destino'), redibujar))),
+    el('section', { class: 'tarjeta filas-gasto' },
+      marcable('cuentas', fila('Desde', selector(f, 'origen', opcionesDeCuenta('origen')))),
+      marcable('cuentas', fila('Hacia', selector(f, 'destino', opcionesDeCuenta('destino'), redibujar))),
+      selectorFecha(redibujar)),
     sugerenciaDeTraspaso(redibujar),
-    notaYRecordatorio(redibujar),
+    detalleYPorHacer(redibujar),
   ];
 }
 
 function formAjuste(redibujar) {
   return [
     grupo('Efecto', segmentado(f, 'signo', [['suma', 'Suma a la cuenta'], ['resta', 'Resta a la cuenta']], redibujar)),
-    campo('Cuenta', selector(f, 'cuentaAjuste', d.cuentas.map((c) => [c.id, c.nombre]))),
-    notaYRecordatorio(redibujar),
+    el('section', { class: 'tarjeta filas-gasto' },
+      fila('Cuenta', selector(f, 'cuentaAjuste', d.cuentas.map((c) => [c.id, c.nombre]))),
+      selectorFecha(redibujar)),
+    detalleYPorHacer(redibujar),
   ];
 }
 
@@ -621,7 +629,7 @@ async function aplicarConDeshacer(datos, cambios, texto) {
 }
 
 const datosPorVenir = () => ({
-  tipo: f.tipo, monto: parseMonto(f.monto), nombre: f.nombrePlan.trim(), categoriaId: f.categoria,
+  tipo: f.tipo, monto: parseMonto(f.monto), nombre: f.nota.trim(), categoriaId: f.categoria,
   vence: f.vence, repite: Boolean(f.vence) && f.cadaMes,
 });
 
@@ -643,15 +651,13 @@ function formPorVenirPlan(redibujar) {
   const marca = esPago && categoria &&
     ((editado?.categoria_id === categoria.id && editado.tipo_gasto) || categoria.tipo_default);
   return [
-    marcable('nombre', campo('Nombre',
-      inputTexto(f, 'nombrePlan', { autocomplete: 'off', placeholder: esPago ? 'Ej. Dentista' : 'Ej. Mesada' }))),
-    grupo('Categoría', selectorCategoria(f.tipo, redibujar, () => {}), 'categoria'),
-    marca && el('p', { class: 'suave nota-seccion' },
-      `Descuenta de: ${marca === 'cotidiano' ? 'Presupuesto' : 'Libre'}`),
-    campo(esPago ? 'Vence (opcional)' : 'Fecha (opcional)',
-      el('input', { type: 'date', value: f.vence, oninput: alCambiarFecha, onchange: alCambiarFecha })),
-    el('label', { class: 'check' }, repetir, el('span', { class: 'texto-opcion' },
-      el('span', {}, 'Repetir cada mes'), el('span', { class: 'suave' }, 'Requiere una fecha'))),
+    categoriasDe(f.tipo, marca && NOMBRE_TIPO_GASTO[marca], redibujar),
+    el('section', { class: 'tarjeta filas-gasto' },
+      fila(esPago ? 'Vence' : 'Fecha',
+        el('input', { type: 'date', value: f.vence, oninput: alCambiarFecha, onchange: alCambiarFecha })),
+      el('label', { class: 'check' }, repetir, el('span', { class: 'texto-opcion' },
+        el('span', {}, 'Repetir cada mes'), el('span', { class: 'suave' }, 'Requiere una fecha')))),
+    detalleYPorHacer(redibujar),
   ];
 }
 
@@ -660,7 +666,6 @@ async function guardarPorVenirPlan(boton, zona) {
   const { errores, campos, falla } = nuevosErrores();
   const nuevo = datosPorVenir();
   if (!esMonto(nuevo.monto, 1)) falla('monto', 'El monto tiene que ser mayor que 0');
-  if (!nuevo.nombre) falla('nombre', 'Falta el nombre');
   if (!nuevo.categoriaId) falla('categoria', 'Falta la categoría');
   if (errores.length > 0) {
     mostrarErrores(zona, errores);
@@ -677,7 +682,7 @@ async function guardarPorVenirPlan(boton, zona) {
     if (f.editaPorVenir) {
       const p = pendienteDe(datos, f.editaPorVenir);
       if (!p) throw new Error('Eso ya no está pendiente');
-      const cambio = p.nombre !== nuevo.nombre || p.categoria_id !== nuevo.categoriaId ||
+      const cambio = detalleEscrito(datos, p) !== nuevo.nombre || p.categoria_id !== nuevo.categoriaId ||
         p.monto_estimado !== nuevo.monto || (p.vence ?? '') !== nuevo.vence;
       let alcance = {};
       // Dejar de repetir no necesita preguntar
@@ -687,7 +692,11 @@ async function guardarPorVenirPlan(boton, zona) {
     } else {
       cambios = crearPorVenir(datos, nuevo, hoy());
     }
-    await aplicarConDeshacer(datos, cambios, f.editaPorVenir ? 'Cambios guardados' : 'Anotado en Por venir');
+    // Lo de «Por hacer» queda como un trámite aparte: el pago puede tardar y esto se marca por su cuenta
+    const porHacer = f.pendiente.trim();
+    if (porHacer) cambios.guardar.push(...crearPorHacer(datos, { tipo: 'tramite', nombre: porHacer }, hoy()).guardar);
+    await aplicarConDeshacer(datos, cambios,
+      [f.editaPorVenir ? 'Cambios guardados' : 'Anotado en Por venir', porHacer && 'y en Por hacer'].filter(Boolean).join(' '));
     quedoGuardado = true;
     location.hash = volverA;
   } catch (e) {
@@ -954,6 +963,10 @@ async function guardar(boton, zona, otro = false) {
   const mov = { id: original?.id ?? crypto.randomUUID(), fecha: f.fecha, tipo: f.tipo,
     monto: f.tipo === 'ajuste' && f.signo === 'resta' ? -monto : monto };
   if (f.nota.trim()) mov.nota = f.nota.trim();
+  if (f.pendiente.trim()) {
+    mov.pendiente = f.pendiente.trim();
+    mov.pendiente_hecho = original?.pendiente_hecho ?? false;
+  }
   const otrosCambios = [];
 
   if (f.tipo === 'gasto') {
@@ -990,11 +1003,6 @@ async function guardar(boton, zona, otro = false) {
       mov.cuenta_id = f.cuentaGasto;
     } else {
       mov.pagado_por_persona_id = idPersona(f.pagador, f.nombrePagador, 'Quién pagó');
-    }
-
-    if (f.pendiente.trim()) {
-      mov.pendiente = f.pendiente.trim();
-      mov.pendiente_hecho = original?.pendiente_hecho ?? false;
     }
   } else if (f.tipo === 'ingreso') {
     if (!f.categoria) falla('categoria', 'Falta la categoría');
@@ -1112,7 +1120,8 @@ function resumenEdicion() {
     ajuste: 'Ajuste',
     prestamo: 'Préstamo recibido',
   };
-  const plan = nombreDe(d.planificados, original.planificado_id);
+  const anotado = d.planificados.find((x) => x.id === original.planificado_id);
+  const plan = anotado && detalleEscrito(d, anotado);
   const chips = [
     nombreDe(d.cuentas, original.cuenta_id),
     original.tipo === 'transferencia' && nombreDe(d.cuentas, original.cuenta_destino_id) && `a ${nombreDe(d.cuentas, original.cuenta_destino_id)}`,
@@ -1161,7 +1170,7 @@ const fotoDelFormulario = () => {
 export function haySinGuardar() {
   if (!f || guardadoYa || !contenedor?.isConnected || fotoAlAbrir === null) return false;
   if (original || f.editaPorVenir || f.resuelve) return fotoDelFormulario() !== fotoAlAbrir;
-  return !/^[0.]*$/.test(f.monto) || f.nota !== '' || (f.nombrePlan ?? '') !== '';
+  return !/^[0.]*$/.test(f.monto) || f.nota !== '' || f.pendiente !== '';
 }
 
 // ¿El formulario abierto es un gasto o ingreso nuevo? Solo ese tiene un borrador propio (la misma regla de anotarBorrador).
@@ -1221,6 +1230,7 @@ function recuperarBorrador() {
 // Si una persona del reparto ya no existe, esa parte queda como la propone la app
 function recuperarDetalle(b) {
   if (b.tipo === 'ingreso') {
+    if (b.pendiente !== undefined) f.pendiente = b.pendiente;
     if (b.cuentaIngreso !== undefined) f.cuentaIngreso = b.cuentaIngreso;
     return;
   }
@@ -1316,12 +1326,11 @@ function dibujar(c) {
   ));
 
   const porVenir = !original && f.cuando === 'por_venir' && (f.tipo === 'gasto' || f.tipo === 'ingreso');
-  const esGasto = !porVenir && f.tipo === 'gasto';
 
-  // Los puntos de miles aparecen en el mismo campo mientras se escribe. En un gasto el monto va en una línea
+  // Los puntos de miles aparecen en el mismo campo mientras se escribe
   const montoInput = inputMiles(f, 'monto');
   montoInput.className = 'monto-grande';
-  montoInput.placeholder = esGasto ? '0' : '$0';
+  montoInput.placeholder = '0';
   // Al escribir se actualiza solo lo que depende del monto: en un gasto, la tarjeta de Pagó / Para quién.
   // No se vuelve a dibujar todo al salir del campo: así el primer toque en otro botón no se pierde.
   montoInput.addEventListener('input', () => {
@@ -1374,8 +1383,7 @@ function dibujar(c) {
   const volver = original ? [volverA, volverA.startsWith('#/personas') ? '‹ Persona' : '‹ Movimientos']
     : deResolver ? [volverA, '‹ Pendientes'] : null;
 
-  const clase = porVenir ? 'registrar compacto' : esGasto ? 'registrar de-gasto' : 'registrar';
-  c.replaceChildren(el('div', { class: clase }, ...[
+  c.replaceChildren(el('div', { class: 'registrar' }, ...[
     volver && el('a', { href: volver[0], class: 'volver' }, volver[1]),
     el('h1', {}, tituloDePantalla(resuelto)),
     original && resumenEdicion(),
@@ -1383,12 +1391,11 @@ function dibujar(c) {
     // El tipo no se cambia al editar ni al marcar algo como pagado
     !original && !deResolver && pestanas,
     pagarRecibir,
-    el('label', { class: esGasto ? 'campo monto-en-linea' : 'campo', 'data-campo': 'monto' },
+    !porVenir && (f.tipo === 'ingreso' || f.tipo === 'prestamo') && queEntra(redibujar),
+    el('label', { class: 'campo monto-en-linea', 'data-campo': 'monto' },
       el('span', { class: 'etiqueta' }, 'Monto'),
-      esGasto ? el('span', { class: 'caja-monto' }, el('span', { 'aria-hidden': 'true' }, '$'), montoInput)
-        : montoInput),
+      el('span', { class: 'caja-monto' }, el('span', { 'aria-hidden': 'true' }, '$'), montoInput)),
     resuelto && zonaResto,
-    !porVenir && !esGasto && selectorFecha(redibujar), // en un gasto va junto a Pagó y Cuenta
     ...formulario.flat().filter(Boolean), // quita los campos ocultos (false/null)
     // Van juntos: si «Guardar» flota sobre la barra, el mensaje de error flota con él
     el('div', { class: 'accion-principal' }, zonaErrores, boton),
@@ -1447,7 +1454,7 @@ function partirDesdePorVenir(opciones) {
   if (opciones.editarPorVenir) {
     f.cuando = 'por_venir';
     f.editaPorVenir = p.id;
-    f.nombrePlan = p.nombre;
+    f.nota = detalleEscrito(d, p);
     f.vence = p.vence ?? '';
     f.cadaMes = Boolean(p.cada_mes);
     return true;

@@ -9,6 +9,7 @@ import { cargarDatos, aplicarCambios } from '../db.js';
 import { saldoPersona, faltaPlanificado, efectoEnPersona, clasesVigentes, cifrasPeriodo } from '../calc.js';
 import {
   listaPorVenir, listaPorHacer, vecesHasta, crearPorHacer, editarPorHacer, hacerTramite, quitarPorVenir, inverso, esPorVenir,
+  detalleEscrito,
 } from '../porvenir.js';
 import { fechaCorta, abrirFormulario, inputMiles } from './primer-uso.js';
 import { formAhorro } from './mi-plata.js';
@@ -23,10 +24,15 @@ export function mostrarSeccion(clave) {
   for (const k of ['porVenir', 'personas', 'porHacer']) abiertas[k] = k === clave;
 }
 
-// Notas «Por hacer» anotadas en un gasto y todavía sin marcar, la más antigua primero
+// Notas «Por hacer» anotadas en un movimiento y todavía sin marcar, la más antigua primero
 export const notasPorHacer = (d) => d.movimientos
   .filter((m) => m.pendiente && !m.pendiente_hecho)
   .sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0));
+
+// Cómo se dice de dónde viene una nota, si el movimiento no tiene categoría
+const NOMBRES_SIN_CATEGORIA = {
+  transferencia: 'Traspaso', prestamo: 'Préstamo', ajuste: 'Ajuste', pago_persona: 'Saldado',
+};
 
 // La cantidad que muestra Inicio: lo de «Antes del cierre» en Por venir, lo de Por hacer fuera de
 // «Más adelante» (con el ahorro por apartar y las notas) y cada persona con saldo neto distinto de 0.
@@ -151,8 +157,8 @@ function vigente(datos, id) {
   return p;
 }
 
-const formaInicial = (p) => ({
-  tipo: p?.tipo ?? 'traspaso', nombre: p?.nombre ?? '', monto: p?.tipo === 'traspaso' ? String(p.monto_estimado) : '',
+const formaInicial = (datos, p) => ({
+  tipo: p?.tipo ?? 'traspaso', nombre: p ? detalleEscrito(datos, p) : '', monto: p?.tipo === 'traspaso' ? String(p.monto_estimado) : '',
   origen: p?.cuenta_id ?? '', destino: p?.cuenta_destino_id ?? '', vence: p?.vence ?? '',
   repite: Boolean(p?.cada_mes),
 });
@@ -164,7 +170,7 @@ const valores = (f) => ({
 function revisarHacer(f) {
   const v = valores(f);
   return [
-    !v.nombre.trim() && 'Falta el nombre',
+    v.tipo === 'tramite' && !v.nombre.trim() && 'Falta qué hay que hacer',
     v.tipo === 'traspaso' && errorDeMonto(v.monto, 1, 'Falta el monto (mayor que 0)'),
     v.tipo === 'traspaso' && !v.origen && 'Falta la cuenta de origen',
     v.tipo === 'traspaso' && !v.destino && 'Falta la cuenta de destino',
@@ -180,7 +186,7 @@ async function guardarHacer(item, f) {
       return;
     }
     const p = vigente(datos, item.id);
-    const antes = valores(formaInicial(p));
+    const antes = valores(formaInicial(datos, p));
     const cambio = ['nombre', 'monto', 'origen', 'destino', 'vence'].some((k) => antes[k] !== v[k]);
     let alcance = {};
     // Dejar de repetir no necesita preguntar
@@ -189,7 +195,7 @@ async function guardarHacer(item, f) {
       formPorHacer(datos, p, f); // se canceló: vuelve el formulario con lo escrito
       return;
     }
-    await aplicarEnHacer(datos, editarPorHacer(p, v, alcance), 'Cambios guardados');
+    await aplicarEnHacer(datos, editarPorHacer(datos, p, v, alcance), 'Cambios guardados');
   } catch (e) {
     avisarFallo(e);
   }
@@ -208,7 +214,7 @@ async function quitarDeHacer(item) {
 }
 
 // item: lo que se edita (sin él, se agrega). f: lo escrito, si el formulario vuelve a abrirse
-export function formPorHacer(datos, item = null, f = formaInicial(item)) {
+export function formPorHacer(datos, item = null, f = formaInicial(datos, item)) {
   // Al editar, una cuenta que ya tenía se muestra aunque esté archivada
   const cuentas = datos.cuentas
     .filter((c) => c.activa || c.id === item?.cuenta_id || c.id === item?.cuenta_destino_id)
@@ -228,7 +234,7 @@ export function formPorHacer(datos, item = null, f = formaInicial(item)) {
       !item && el('div', { class: 'segmentado' }, [['traspaso', 'Traspaso'], ['tramite', 'Trámite']]
         .map(([tipo, texto]) => el('button', { type: 'button', class: f.tipo === tipo ? 'activo' : null,
           'aria-pressed': String(f.tipo === tipo), onclick: elegirTipo(tipo) }, texto))),
-      campo('Nombre', inputTexto(f, 'nombre', { autocomplete: 'off' })),
+      f.tipo === 'tramite' && campo('Qué hay que hacer', inputTexto(f, 'nombre', { autocomplete: 'off' })),
       f.tipo === 'traspaso' && campo('Monto', inputMiles(f, 'monto')),
       f.tipo === 'traspaso' && campo('Desde', selector(f, 'origen', [['', 'Elegir'], ...cuentas], () => {
         if (f.destino === f.origen) f.destino = '';
@@ -240,6 +246,7 @@ export function formPorHacer(datos, item = null, f = formaInicial(item)) {
         el('input', { type: 'date', value: f.vence, oninput: alCambiarFecha, onchange: alCambiarFecha })),
       el('label', { class: 'check' }, repetir,
         el('span', {}, 'Repetir cada mes', el('span', { class: 'suave detalle' }, ' · requiere una fecha'))),
+      f.tipo === 'traspaso' && campo('Detalle (opcional)', inputTexto(f, 'nombre', { autocomplete: 'off' })),
     ];
   };
   const cerrar = abrirFormulario({
@@ -287,7 +294,7 @@ function filaDeHacer(d, p, hoyF, horizonte) {
   const veces = horizonte ? vecesHasta(p, horizonte) : 1;
   const cuenta = (id) => d.cuentas.find((x) => x.id === id)?.nombre;
   const detalle = [
-    p.tipo === 'traspaso' ? `${cuenta(p.cuenta_id)} → ${cuenta(p.cuenta_destino_id)}` : 'Trámite',
+    p.tipo === 'traspaso' ? detalleEscrito(d, p) && `${cuenta(p.cuenta_id)} → ${cuenta(p.cuenta_destino_id)}` : 'Trámite',
     !p.vence ? 'Sin fecha' : p.vence < hoyF ? `Atrasado · ${fechaCorta(p.vence, hoyF)}` : fechaCorta(p.vence, hoyF),
     p.cada_mes && (veces > 1 ? `Cada mes (${veces} veces hasta el cierre)` : 'Cada mes'),
   ].filter(Boolean).join(' · ');
@@ -354,7 +361,7 @@ export async function renderPendientes(c) {
           el('label', { class: 'check fila-pendiente' },
             el('input', { type: 'checkbox', onchange: (e) => marcarNota(c, m, e.target) }),
             el('span', { class: 'texto-opcion' }, el('span', {}, m.pendiente),
-              el('span', { class: 'suave' }, [d.categorias.find((x) => x.id === m.categoria_id)?.nombre,
+              el('span', { class: 'suave' }, [d.categorias.find((x) => x.id === m.categoria_id)?.nombre ?? NOMBRES_SIN_CATEGORIA[m.tipo],
                 fechaCorta(m.fecha, hoyF)].filter(Boolean).join(' · ')))))),
       ].filter(Boolean)),
       hacer.despues.length > 0 && el('div', { class: 'mas-adelante' },

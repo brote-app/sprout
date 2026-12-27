@@ -24,7 +24,7 @@ const DETALLE = {
     pendiente: esTexto, cuentaGasto: esTexto, cuentaElegida: esSiNo, pagador: esTexto, nombrePagador: esTexto,
     para: (v) => Array.isArray(v) && v.every(esParte), paraPorCategoria: esSiNo, modoPartes: (v) => MODOS.includes(v),
   },
-  ingreso: { cuentaIngreso: esTexto },
+  ingreso: { pendiente: esTexto, cuentaIngreso: esTexto },
 };
 
 const detalleDe = (tipo, x) => Object.fromEntries(Object.entries(DETALLE[tipo])
