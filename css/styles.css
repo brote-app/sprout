@@ -3039,6 +3039,14 @@ button.nombre-cifra {
   text-align: right;
 }
 
+/* Alineado con las cifras: deja el espacio de la flecha */
+.tarjeta .linea-plan.libre-estimado {
+  margin: 0 0 var(--esp-1);
+  padding-right: calc(1rem + var(--esp-2));
+  color: var(--color-texto-suave);
+  font-size: var(--texto-s);
+}
+
 .momento-plan {
   display: flex;
   align-items: center;

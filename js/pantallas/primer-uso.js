@@ -589,7 +589,7 @@ export const inputMiles = (obj, clave, alEscribir) => {
 };
 
 // cuerpo(redibujar): los campos. revisar(): lista de problemas. quitar: solo al editar. Devuelve cómo cerrarlo
-export function abrirFormulario({ titulo, cuerpo, revisar, guardar, quitar, aceptar = 'Guardar' }) {
+export function abrirFormulario({ titulo, cuerpo, revisar, guardar, quitar, aceptar = 'Guardar', sinFoco = false }) {
   quitarAviso();
   const zona = el('div', { class: 'errores', role: 'alert' });
   const campos = el('div', {});
@@ -612,7 +612,7 @@ export function abrirFormulario({ titulo, cuerpo, revisar, guardar, quitar, acep
   const dialogo = el('dialog', { class: 'dialogo-confirmar hoja', 'aria-labelledby': idTitulo },
     // Al corregir algo se quita el aviso anterior
     el('form', { onsubmit: alEnviar, oninput: () => zona.replaceChildren(), onchange: () => zona.replaceChildren() },
-      el('h2', { id: idTitulo }, titulo),
+      el('h2', { id: idTitulo, ...(sinFoco && { tabindex: '-1', autofocus: '' }) }, titulo),
       campos,
       quitar && el('button', { type: 'button', class: 'boton secundario peligro quitar',
         onclick: () => {

@@ -144,8 +144,21 @@ const detalleLibre = (x) => [
     x.porPagarPresupuesto > 0 && nota(
       `Lo por pagar incluye ${clp(x.porPagarPresupuesto)} de presupuesto, que ya no están en «Presupuesto restante».`),
     x.deudas > 0 && nota('Las deudas van compensadas por persona.'),
+    ...(x.libreEstimado === x.libre ? [] : sumaEstimado(x)),
   ].filter(Boolean)),
 ];
+
+const mas = (n) => `+ ${clp(n)}`;
+
+// De lo libre de hoy al estimado: lo por recibir y, aparte, lo que deben o se paga por otras personas y vuelve
+function sumaEstimado(x) {
+  const vuelve = x.libreEstimado - x.libre - x.ingresosEsperados;
+  return [
+    x.ingresosEsperados > 0 && linea('Por recibir hasta el cierre', mas(x.ingresosEsperados)),
+    vuelve > 0 && linea('Te deben o vuelve', mas(vuelve)),
+    linea('Con lo que falta llegar (libre estimado)', clp(x.libreEstimado), 'resultado'),
+  ];
+}
 
 const conSigno = (n) => (n < 0 ? `− ${clp(-n)}` : clp(n));
 
@@ -287,6 +300,7 @@ function formPlan(datos, hoyF, recargar) {
   actualizar();
   abrirAqui({
     titulo: 'Editar plan',
+    sinFoco: true, // si no, el iPhone abre el calendario de la fecha apenas aparece
     cuerpo: () => [
       campo('Próximo cierre', fecha),
       campo('Presupuesto', presupuesto),
@@ -510,6 +524,9 @@ export async function renderMiPlata(c) {
     const meta = estadoMeta(d, hoyF);
     const cifras = el('section', { class: 'tarjeta bloque-plata' }, ...[
       cifra('libre', 'Libre', x.libre, detalleLibre(x)),
+      x.libreEstimado !== x.libre && el('p', { class: 'linea-plan libre-estimado' },
+        el('span', {}, 'Con lo que falta llegar'),
+        el('span', { class: claseMonto(x.libreEstimado) }, clp(x.libreEstimado))),
       cifra('presupuesto', 'Presupuesto restante', x.presupuestoQueda, detallePresupuesto(x)),
       lineaDelMes(x),
       cifra('ahorro', 'Ahorro acumulado', x.ahorro, [
