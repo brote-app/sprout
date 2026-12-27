@@ -90,12 +90,6 @@
   box-sizing: border-box;
 }
 
-/* Sin rebote al llegar al borde: que se sienta app y no página web */
-html,
-body {
-  overscroll-behavior-y: none;
-}
-
 body {
   margin: 0;
   font-family: var(--fuente);
@@ -1528,41 +1522,71 @@ summary {
   line-height: 1.15;
 }
 
-/* Respuesta al tocar */
-.boton,
-.chip,
-.categoria,
-.campo-desplegable,
-.segmentado button {
-  transition: transform 80ms ease-out, box-shadow 80ms ease-out;
-}
-
-.segmentado button:not(:disabled):active,
-.chip:active,
-.categoria:active,
-.campo-desplegable:active {
-  transform: scale(0.97);
-}
-
-.boton:not(:disabled):active {
-  transform: translateY(2px);
-}
-
-.boton:not(.secundario):not(:disabled):active {
-  box-shadow: 0 1px 0 var(--color-acento-sombra);
-}
-
+/* Respuesta al tocar: la clase «apretada» la pone js/gestos.js */
 .enlace:active {
   opacity: 0.55;
 }
 
+.apretada {
+  translate: 0 2px;
+  scale: 0.98;
+  transition: translate 80ms ease-out, scale 80ms ease-out;
+}
+
+.boton:not(.secundario):not(:disabled).apretada {
+  box-shadow: 0 1px 0 var(--color-acento-sombra);
+}
+
+.chip.apretada,
+.categoria.apretada,
+.campo-desplegable.apretada,
+.segmentado button.apretada {
+  translate: none;
+  scale: 0.96;
+}
+
+button,
+a,
+label {
+  touch-action: manipulation;
+}
+
+/* Mientras entra una pantalla, su desplazamiento no agrega scroll hacia el lado */
+html.entrando,
+html.entrando body {
+  overflow-x: clip;
+}
+
+/* Al llegar al final de una hoja, no se mueve lo de atrás */
+dialog {
+  overscroll-behavior: contain;
+}
+
+/* Pendientes que se pueden arrastrar: mantener apretado no abre el menú ni selecciona texto */
+li[data-orden] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+li[data-orden].arrastrando {
+  position: relative;
+  z-index: 3;
+  background: var(--color-superficie);
+  border-radius: var(--radio-campo);
+  /* el margen se dibuja con la sombra: no mueve las filas */
+  box-shadow: 0 0 0 var(--esp-2) var(--color-superficie), 0 6px 18px var(--esp-2) rgb(46 58 42 / 18%);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .boton,
-  .chip,
-  .categoria,
-  .campo-desplegable,
-  .segmentado button {
-    transition: none;
+  .apretada,
+  .chip.apretada,
+  .categoria.apretada,
+  .campo-desplegable.apretada,
+  .segmentado button.apretada {
+    translate: none;
+    scale: none;
+    opacity: 0.7;
   }
 }
 

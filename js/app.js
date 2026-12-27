@@ -14,6 +14,7 @@ import { renderClases } from './pantallas/clases.js';
 import { renderPendientes } from './pantallas/pendientes.js';
 import { renderMiPlata } from './pantallas/mi-plata.js';
 import { renderIdeas } from './pantallas/ideas.js';
+import { iniciarGestos, entrar } from './gestos.js';
 
 const contenedor = document.getElementById('app');
 const barra = document.getElementById('barra');
@@ -203,6 +204,7 @@ document.addEventListener('click', (ev) => {
   window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: location.href }));
   registrarRuta(location.hash);
   marcarPantalla('registrar', 'registrar', []);
+  hashDibujado = location.hash;
   contenedor.replaceChildren();
   try {
     abrirRegistrar(contenedor, datosListos, opcionesDeRegistrar(params));
@@ -213,8 +215,17 @@ document.addEventListener('click', (ev) => {
   mostrarAvisoPendiente();
 });
 
+// La altura en que quedó cada paso del historial: al volver, la pantalla aparece donde la dejaste
+window.history.scrollRestoration = 'manual';
+const alturas = new Map();
+window.addEventListener('scroll', () => alturas.set(posicion, window.scrollY), { passive: true });
+let alturaDeVuelta = null; // solo cuando se llegó con «volver»
+let hashDibujado = null;
+
 async function dibujarRuta() {
   registrarRuta(location.hash);
+  const vuelta = alturaDeVuelta;
+  alturaDeVuelta = null;
 
   const [ruta = 'inicio', ...params] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
 
@@ -248,13 +259,21 @@ async function dibujarRuta() {
   const pantalla = RUTAS[nombre];
   marcarPantalla(nombre, ruta, params);
 
+  const hash = location.hash;
+  const misma = hash === hashDibujado; // redibujar la misma pantalla no la mueve de donde está
+  const altura = misma ? window.scrollY : vuelta ?? 0;
+  // Al volver no se anima: el iPhone ya muestra el gesto. Registrar tampoco, para no estorbar al teclado
+  const animar = !misma && hashDibujado !== null && vuelta === null && !esRegistrar(hash);
+  hashDibujado = hash;
+
   contenedor.replaceChildren();
   try {
     await pantalla.render(contenedor, params);
   } catch (e) {
     contenedor.replaceChildren(el('p', { class: 'error' }, `Error: ${e.message}`));
   }
-  window.scrollTo(0, 0);
+  window.scrollTo(0, altura);
+  if (animar) entrar(contenedor, ['inicio', 'mas'].includes(nombre) ? 'none' : 'translateX(28px)');
   mostrarAvisoPendiente();
   dejarDatosListos();
 }
@@ -288,7 +307,9 @@ window.addEventListener('hashchange', async (ev) => {
   }
   if (esRegistrar(ev.oldURL) && haySinGuardar()) {
     preguntandoDescarte = true;
+    document.documentElement.dataset.sinCapa = '1';
     const descartar = await confirmar('¿Descartar lo que escribiste?', 'Descartar');
+    delete document.documentElement.dataset.sinCapa;
     preguntandoDescarte = false;
     if (!descartar) {
       volviendoAtras = true;
@@ -300,7 +321,10 @@ window.addEventListener('hashchange', async (ev) => {
   // Se dejó el formulario: sus preguntas (¿es otro?, ¿es un pago anotado?, ¿eliminar?) se cancelan.
   // Mientras está abierta la de descartar no se toca nada
   if (esRegistrar(ev.oldURL) && !preguntandoDescarte) cancelarPreguntas();
-  if (dibujar) mostrarRuta();
+  if (dibujar) {
+    alturaDeVuelta = llegoAtras ? alturas.get(posicion) ?? 0 : null;
+    mostrarRuta();
+  }
 });
 // Sin rebote: en iPhone, una pantalla que cabe entera no se debería poder arrastrar.
 // Solo se frena cuando lo que se toca no está dentro de algo que se desplace (una lista, una tabla ancha)
@@ -313,14 +337,22 @@ function sinRebote() {
     }
     return false;
   };
-  document.addEventListener('touchmove', (ev) => {
+  const frenar = (ev) => {
     if (ev.touches.length !== 1 || !ev.cancelable) return;
-    if (document.documentElement.scrollHeight > window.innerHeight + 1) return; // la pantalla sí se desplaza
     if (seDesplaza(ev.target)) return;
     ev.preventDefault();
-  }, { passive: false });
+  };
+  // Solo mientras la pantalla cabe entera: un freno puesto siempre hace que el scroll espere y se sienta trabado
+  const ajustar = () => {
+    const cabe = document.documentElement.scrollHeight <= window.innerHeight + 1;
+    document[cabe ? 'addEventListener' : 'removeEventListener']('touchmove', frenar, { passive: false });
+  };
+  new ResizeObserver(ajustar).observe(document.body);
+  window.addEventListener('resize', ajustar);
+  ajustar();
 }
 sinRebote();
+iniciarGestos();
 pedirPersistencia();
 iniciarRespaldoAutomatico();
 // Para abrir la app sin señal (solo con https o en tu computador)

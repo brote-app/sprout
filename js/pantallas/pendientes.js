@@ -15,6 +15,7 @@ import { eventosDePersona, libroSiCalza } from '../libro.js';
 import { fechaPartida } from '../clases.js';
 import { fechaCorta, abrirFormulario, inputMiles } from './primer-uso.js';
 import { formAhorro } from './mi-plata.js';
+import { ordenar, marcarArrastrable, arrastrable } from '../gestos.js';
 
 // Se mantiene mientras navegas
 const abiertas = {
@@ -82,8 +83,12 @@ function filaPendiente(href, titulo, monto, detalle) {
 
 // estado: lo que se dice de lo que ya cuenta («Reservado» o «Aún no suma a libre»)
 // conTipo: dice además si es por pagar o por recibir (en Atrasados van juntos)
-const filasPorVenir = (d, lista, hoyF, horizonte) =>
-  el('ul', { class: 'lista-pendientes' }, lista.map((p) => filaPorVenir(d, p, hoyF, horizonte)));
+// Lo de «Antes del cierre» (con horizonte) se ordena arrastrando; lo de más adelante va por fecha
+function filasPorVenir(d, lista, hoyF, horizonte) {
+  if (!horizonte) return el('ul', { class: 'lista-pendientes' }, lista.map((p) => filaPorVenir(d, p, hoyF, null)));
+  return arrastrable(el('ul', { class: 'lista-pendientes' },
+    ordenar(lista).map((p) => marcarArrastrable(filaPorVenir(d, p, hoyF, horizonte), p))));
+}
 
 function filaPorVenir(d, p, hoyF, horizonte, conTipo = false) {
   const veces = horizonte ? vecesHasta(p, horizonte) : 1;
@@ -365,17 +370,17 @@ export async function renderPendientes(c) {
     const cuantosHacer = (porApartar > 0 ? 1 : 0) + hacerAlDia.length + notas.length;
     const porHacer = () => el('div', {},
       cuantosHacer === 0 && el('p', { class: 'suave' }, 'Nada por hacer'),
-      cuantosHacer > 0 && el('ul', { class: 'lista-pendientes' }, ...[
+      cuantosHacer > 0 && arrastrable(el('ul', { class: 'lista-pendientes' }, ...[
         porApartar > 0 && filaConAccion('Apartar ahorro del mes', clp(porApartar), 'Falta por apartar',
           () => formAhorro(d, hoy(), { retirar: false }, recargar)),
-        ...hacerAlDia.map((p) => filaDeHacer(d, p, hoyF, hacer.horizonte)),
+        ...ordenar(hacerAlDia).map((p) => marcarArrastrable(filaDeHacer(d, p, hoyF, hacer.horizonte), p)),
         ...notas.map((m) => el('li', {},
           el('label', { class: 'check fila-pendiente' },
             el('input', { type: 'checkbox', onchange: (e) => marcarNota(c, m, e.target) }),
             el('span', { class: 'texto-opcion' }, el('span', {}, m.pendiente),
               el('span', { class: 'suave' }, [d.categorias.find((x) => x.id === m.categoria_id)?.nombre ?? NOMBRES_SIN_CATEGORIA[m.tipo],
                 fechaCorta(m.fecha, hoyF)].filter(Boolean).join(' · ')))))),
-      ].filter(Boolean)),
+      ].filter(Boolean))),
       hacer.despues.length > 0 && el('div', { class: 'mas-adelante' },
         plegable('adelanteHacer', `Más adelante (${hacer.despues.length})`, () => el('div', {},
           el('p', { class: 'suave nota-seccion' }, 'Todavía no cuenta'),
