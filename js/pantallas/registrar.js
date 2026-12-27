@@ -511,6 +511,7 @@ function queEntra(redibujar) {
     f.categoria = null;
     f.abiertoCategorias = false;
     redibujar();
+    enfocarMonto(true);
   };
   return el('div', { class: 'segmentado pestanas', 'aria-label': 'Qué entra', role: 'group' }, [['ingreso', 'Un ingreso'], ['prestamo', 'Un préstamo']]
     .map(([tipo, texto]) => el('button', { type: 'button', class: f.tipo === tipo ? 'activo' : null,
@@ -1311,6 +1312,7 @@ function dibujar(c) {
     f.abiertoCategorias = false;
     f.verTodasCategorias = false;
     redibujar();
+    enfocarMonto(true); // en el mismo toque, para que el teclado siga abierto o se abra
   };
   const pestanas = el('div', { class: 'segmentado pestanas' }, TIPOS.map(([valor, texto]) =>
     el('button', {

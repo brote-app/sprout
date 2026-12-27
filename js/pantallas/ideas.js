@@ -129,6 +129,91 @@ const ajustarAlto = (caja) => {
   caja.style.height = `${caja.scrollHeight}px`;
 };
 
+// ---------- La barra sobre el teclado ----------
+
+// En iPhone el teclado no achica la página: tapa lo de abajo, y lo fijo arriba se va de la vista.
+// visualViewport dice qué parte se ve de verdad; con eso la barra queda pegada al borde de arriba del teclado
+const vista = () => window.visualViewport ?? { height: window.innerHeight, offsetTop: 0 };
+const MARGEN_CURSOR = 12;
+
+// Dónde termina, en la pantalla, la línea del cursor. Una caja de texto no lo dice: se copia su texto en un bloque
+// invisible con el mismo ancho y letra, y se mide ahí
+function finDelCursor(caja) {
+  const estilo = getComputedStyle(caja);
+  const copia = el('div', { class: 'copia-ideas', 'aria-hidden': 'true' }, caja.value.slice(0, caja.selectionStart));
+  for (const k of ['font', 'lineHeight', 'letterSpacing', 'padding']) copia.style[k] = estilo[k];
+  copia.style.width = `${caja.clientWidth}px`;
+  const punta = el('span', {}, '\u200b');
+  copia.append(punta);
+  document.body.append(copia);
+  const fin = punta.offsetTop + punta.offsetHeight;
+  copia.remove();
+  return caja.getBoundingClientRect().top + fin;
+}
+
+// Aparece mientras se escribe en la hoja y se va al salir de ella
+function barraSobreTeclado(hoja, botones) {
+  const barra = el('div', { class: 'barra-ideas', role: 'toolbar', 'aria-label': 'Formato', hidden: true }, botones);
+  const menu = document.getElementById('barra');
+  let cierre = null;
+  let cuadro = null;
+
+  const ubicar = () => {
+    if (barra.hidden) return;
+    const v = vista();
+    const tapado = window.innerHeight - v.height;
+    // Sin teclado en pantalla (en un computador), queda sobre el menú de abajo y su «+»
+    const abajo = tapado > 100 ? 0 : (menu?.offsetHeight ?? 0) + 32;
+    barra.style.transform = `translateY(${Math.round(v.offsetTop + v.height - abajo - barra.offsetHeight)}px)`;
+    // Espacio para poder subir lo último que se escribe
+    hoja.style.marginBottom = tapado > 100 ? `${Math.round(tapado)}px` : '';
+  };
+  // Que la barra no tape la línea que se está escribiendo
+  const mostrarCursor = () => {
+    const caja = document.activeElement;
+    if (barra.hidden || !hoja.contains(caja) || caja.tagName !== 'TEXTAREA') return;
+    const sobra = finDelCursor(caja) + MARGEN_CURSOR - barra.getBoundingClientRect().top;
+    if (sobra > 0) window.scrollBy(0, sobra);
+  };
+  const alMoverse = () => {
+    cancelAnimationFrame(cuadro);
+    cuadro = requestAnimationFrame(ubicar);
+  };
+  const alCambiarAlto = () => {
+    cancelAnimationFrame(cuadro);
+    cuadro = requestAnimationFrame(() => { ubicar(); mostrarCursor(); });
+  };
+
+  hoja.addEventListener('focusin', (e) => {
+    if (e.target.tagName !== 'TEXTAREA') return;
+    clearTimeout(cierre);
+    barra.hidden = false;
+    alCambiarAlto();
+  });
+  // Al cambiar de casilla el cursor sale y entra: se espera un momento antes de cerrar
+  hoja.addEventListener('focusout', () => {
+    clearTimeout(cierre);
+    cierre = setTimeout(() => {
+      barra.hidden = true;
+      hoja.style.marginBottom = '';
+    }, 150);
+  });
+  hoja.addEventListener('input', alCambiarAlto);
+  window.visualViewport?.addEventListener('resize', alCambiarAlto);
+  window.visualViewport?.addEventListener('scroll', alMoverse);
+  window.addEventListener('scroll', alMoverse, { passive: true });
+  document.body.append(barra);
+
+  window.addEventListener('hashchange', () => {
+    clearTimeout(cierre);
+    cancelAnimationFrame(cuadro);
+    window.visualViewport?.removeEventListener('resize', alCambiarAlto);
+    window.visualViewport?.removeEventListener('scroll', alMoverse);
+    window.removeEventListener('scroll', alMoverse);
+    barra.remove();
+  }, { once: true });
+}
+
 export async function renderIdeas(c) {
   const d = await cargarDatos();
   const estado = el('p', { class: 'suave estado-ideas', role: 'status' }, '');
@@ -243,7 +328,7 @@ export async function renderIdeas(c) {
     if (anotar(cambiarTipo(nuevas, donde.linea, tipo))) dibujar(donde);
   };
   // Que tocar el botón no le quite el cursor (ni el teclado) a la hoja
-  const boton = (texto, tipo) => el('button', { type: 'button', class: 'boton secundario',
+  const boton = (texto, tipo) => el('button', { type: 'button', class: 'enlace',
     onpointerdown: (e) => e.preventDefault(), onmousedown: (e) => e.preventDefault(), onclick: poner(tipo) }, texto);
 
   // Tocar el espacio vacío de abajo sigue escribiendo al final
@@ -267,10 +352,11 @@ export async function renderIdeas(c) {
   c.replaceChildren(
     el('a', { href: '#/mas', class: 'volver' }, '‹ Volver'),
     el('h1', {}, 'Ideas'),
-    el('p', { class: 'suave' }, 'Lo que quieres modificar en la app. Se guarda solo, y va en el respaldo.'),
-    el('div', { class: 'botones-ideas' }, boton('☑ Casilla', 'tarea'), boton('Subtítulo', 'titulo')),
+    el('p', { class: 'suave' }, 'Lo que quieres modificar en la app. Se guarda solo, y va en el respaldo. ' +
+      'Al escribir aparecen «Casilla» y «Subtítulo».'),
     hoja,
     estado,
   );
   dibujar();
+  barraSobreTeclado(hoja, [boton('☑ Casilla', 'tarea'), boton('Subtítulo', 'titulo')]);
 }

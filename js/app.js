@@ -182,12 +182,13 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 let yaDibujada = false;
 document.addEventListener('click', (ev) => {
-  const enlace = ev.target.closest?.('a[href="#/registrar"]');
+  const enlace = ev.target.closest?.('a[href="#/registrar"], a[href="#/registrar/porvenir"]');
   if (!enlace || !datosListos || ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
   if (esRegistrar(location.hash)) return; // desde otro formulario, primero se pregunta si se descarta
   ev.preventDefault();
   const oldURL = location.href;
-  history.pushState(null, '', '#/registrar');
+  const porVenir = enlace.getAttribute('href').endsWith('/porvenir');
+  history.pushState(null, '', enlace.getAttribute('href'));
   // Las pantallas que esperan un cambio de dirección se enteran igual; la de ahora ya se dibuja aquí
   yaDibujada = true;
   window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: location.href }));
@@ -195,7 +196,7 @@ document.addEventListener('click', (ev) => {
   marcarPantalla('registrar', 'registrar', []);
   contenedor.replaceChildren();
   try {
-    abrirRegistrar(contenedor, datosListos);
+    abrirRegistrar(contenedor, datosListos, porVenir ? { nuevoPorVenir: true } : {});
   } catch (e) {
     contenedor.replaceChildren(el('p', { class: 'error' }, `Error: ${e.message}`));
   }

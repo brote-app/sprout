@@ -3974,19 +3974,39 @@ body:has(#app > .inicio)::before {
    Ideas: texto, casillas y subtítulos en la misma hoja
    ========================================================= */
 
-/* Los botones quedan arriba al bajar: abajo los taparía el teclado */
-.botones-ideas {
-  position: sticky;
-  top: env(safe-area-inset-top);
-  z-index: 5;
+/* Pegada al borde del teclado (la ubica ideas.js) */
+.barra-ideas {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
   display: flex;
-  gap: var(--esp-2);
-  padding-block: var(--esp-2);
+  justify-content: center;
+  gap: var(--esp-4);
+  max-width: var(--ancho-max);
+  margin-inline: auto;
+  background: var(--color-superficie);
+  border-top: 1px solid var(--color-borde);
+  border-bottom: 1px solid var(--color-borde);
 }
 
-.botones-ideas .boton {
-  flex: 1;
-  margin: 0;
+.barra-ideas[hidden] {
+  display: none;
+}
+
+.barra-ideas .enlace {
+  min-height: 44px;
+  padding: 0 var(--esp-4);
+}
+
+.copia-ideas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
 }
 
 .hoja-ideas {
@@ -4027,7 +4047,7 @@ body:has(#app > .inicio)::before {
 
 .hoja-ideas .idea-titulo,
 .hoja-ideas .idea-tarea textarea {
-  scroll-margin: 80px 0 110px;
+  scroll-margin: 16px 0 110px;
 }
 
 /* La zona para el dedo es más grande que la casilla */
