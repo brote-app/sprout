@@ -122,7 +122,8 @@ export function paraPedirle(datos, personaId, hoy) {
     .filter((x) => x.monto > 0)
     .sort((a, b) => (a.vence ?? '9999').localeCompare(b.vence ?? '9999'));
   const porPagar = filas('gasto', (p) => p.persona_id === personaId);
-  const porRecibir = filas('ingreso', (p) => esDePersona(p, persona));
+  // Aquí no se adivina por el nombre: «Regalo Ana» no es algo que se le cobre
+  const porRecibir = filas('ingreso', (p) => p.persona_id === personaId);
   if (porPagar.length === 0 && porRecibir.length === 0) return null;
   const saldo = saldoPersona(datos, personaId);
   return { hasta, saldo, porPagar, porRecibir, total: saldo + suma(porPagar) + suma(porRecibir) };

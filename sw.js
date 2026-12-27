@@ -3,7 +3,7 @@
 // Solo toca los archivos de la propia app (GET del mismo origen): el envío del respaldo a Google pasa de largo.
 // Si agregas un archivo nuevo a la app, súmalo a la lista ARCHIVOS: lo que no está en la lista solo
 // funciona con señal. En cada publicación, sube VERSION.
-const VERSION = '2026-12-27-7';
+const VERSION = '2026-12-27-8';
 const PREFIJO = 'sprout-app-';
 const CACHE = `${PREFIJO}${VERSION}`;
 const ESPERA_INSTALAR_MS = 30000;
