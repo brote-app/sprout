@@ -4,7 +4,7 @@ import { el, clp, hoy, parseMonto, esMonto, errorDeMonto, campo, mostrarAviso, q
 import { cargarDatos, aplicarCambios } from '../db.js';
 import {
   cifrasPeriodo, saldoCuenta, cuentaDeAhorro, posicionCuenta, sinApartar, conAhorro, conPeriodo, leerMeta, estadoMeta,
-  FRASES_COMPRA,
+  FRASES_COMPRA, figurasDePeriodo,
 } from '../calc.js';
 import { inputMiles, conPuntos, abrirFormulario, fechaCorta } from './primer-uso.js';
 import { consultarCompra, cajaRespuesta, tomarCompraPorDetallar } from './inicio.js';
@@ -98,6 +98,9 @@ export function ultimoCambio(datos, periodo) {
   return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
 }
 
+// Mi parte de lo gastado en el periodo, por categoría y de mayor a menor. Lo pagado para otras personas no entra
+export const gastoPorCategoria = (datos, periodo) => figurasDePeriodo(datos, periodo).categorias;
+
 // ---------- Piezas ----------
 
 // Se mantienen mientras navegas
@@ -112,6 +115,52 @@ const nota = (texto) => el('p', { class: 'suave nota-seccion' }, texto);
 const resta = (n) => (n > 0 ? `− ${clp(n)}` : clp(0));
 
 const claseMonto = (n) => (n < 0 ? 'monto-linea cifra-libre negativa' : 'monto-linea cifra-libre');
+
+function lapiz() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  Object.entries({ viewBox: '0 0 24 24', width: '20', height: '20', fill: 'none', stroke: 'currentColor',
+    'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })
+    .forEach(([k, v]) => svg.setAttribute(k, v));
+  const trazo = document.createElementNS(ns, 'path');
+  trazo.setAttribute('d', 'M4 20l4.5-1L19 8.5a2.1 2.1 0 0 0-3-3L5.5 16zM14 7.5l3 3');
+  svg.append(trazo);
+  return svg;
+}
+
+// El «¿Qué es?» de lo libre: la resta completa, del total de las cuentas a la cifra
+const detalleLibre = (x) => [
+  'Lo que puedes usar sin tocar el presupuesto ni el ahorro. No suma lo que todavía no recibes.',
+  el('div', { class: 'cuenta-calculo' }, ...[
+    linea('Total en cuentas', clp(x.total)),
+    linea('Ahorro acumulado', resta(x.ahorro)),
+    linea('Por pagar hasta el cierre', resta(x.gastosFuturos)),
+    x.deudas > 0 && linea('Deudas por pagar', resta(x.deudas)),
+    linea('Disponible', clp(x.disponible), 'resultado'),
+    nota('Disponible: lo que queda en tus cuentas después de descontar el ahorro acumulado y lo que tienes por pagar.'),
+    linea('Presupuesto restante', resta(x.presupuestoQueda)),
+    linea('Falta del ahorro del mes', resta(x.porApartar)),
+    linea('Libre', clp(x.libre), 'resultado'),
+    x.porPagarPresupuesto > 0 && nota(
+      `Lo por pagar incluye ${clp(x.porPagarPresupuesto)} de presupuesto, que ya no están en «Presupuesto restante».`),
+    x.deudas > 0 && nota('Las deudas van compensadas por persona.'),
+  ].filter(Boolean)),
+];
+
+const conSigno = (n) => (n < 0 ? `− ${clp(-n)}` : clp(n));
+
+// Barras: la categoría con más gasto ocupa todo el ancho
+function graficoGasto(filas) {
+  const mayor = filas[0]?.monto ?? 0;
+  return el('section', { class: 'tarjeta bloque-plata gasto-categorias' }, ...[
+    el('h2', { class: 'titulo-grupo' }, 'Gasto por categoría'),
+    filas.length === 0 && nota('Todavía no hay gastos en este periodo.'),
+    ...filas.map((f) => el('div', { class: 'fila-barra' },
+      linea(f.nombre, clp(f.monto)),
+      el('progress', { max: String(mayor), value: String(f.monto), 'aria-hidden': 'true' }))),
+    filas.length > 1 && linea('Total', clp(filas.reduce((t, f) => t + f.monto, 0)), 'total-cuentas'),
+  ].filter(Boolean));
+}
 
 // ---------- Formularios ----------
 
@@ -411,7 +460,11 @@ export async function renderMiPlata(c) {
         el('span', { class: 'valor-cifra' }, texto)),
       ayuda === 'ahorro-mes' && el('div', { class: 'detalle-cuenta explicacion' },
         nota('Lo que quieres guardar este mes. «Llevas» es lo que apartaste menos lo que retiraste.'),
-        nota('Lo que todavía falta para llegar se reserva: no cuenta como libre.')),
+        nota('Lo que todavía falta para llegar se reserva: no cuenta como libre.'),
+        el('div', { class: 'cuenta-calculo' },
+          linea('Ahorro del mes', clp(x.meta)),
+          linea('Apartado menos retirado', conSigno(x.ahorroNeto)),
+          linea('Falta (reservado)', clp(x.porApartar), 'resultado'))),
     ];
   };
 
@@ -456,13 +509,15 @@ export async function renderMiPlata(c) {
 
     const meta = estadoMeta(d, hoyF);
     const cifras = el('section', { class: 'tarjeta bloque-plata' }, ...[
-      cifra('libre', 'Libre', x.libre, [
-        'Lo que puedes usar sin tocar el presupuesto ni el ahorro. No suma lo que todavía no recibes.',
-      ]),
+      cifra('libre', 'Libre', x.libre, detalleLibre(x)),
       cifra('presupuesto', 'Presupuesto restante', x.presupuestoQueda, detallePresupuesto(x)),
       lineaDelMes(x),
       cifra('ahorro', 'Ahorro acumulado', x.ahorro, [
         `Lo que llevas guardado en total. Sigue en ${cuentaDeAhorro(d).nombre}, pero no cuenta como libre.`,
+        el('div', { class: 'cuenta-calculo' },
+          linea('Lo que ya tenías', clp(x.ahorro - x.ahorroNeto)),
+          linea('Este periodo: apartado menos retirado', conSigno(x.ahorroNeto)),
+          linea('Ahorro acumulado', clp(x.ahorro), 'resultado')),
       ], 'ahorro'),
       meta && avanceMeta(meta),
       abierta === 'ahorro' && el('div', { class: 'acciones-seccion' }, ...[
@@ -482,44 +537,29 @@ export async function renderMiPlata(c) {
     const faltan = periodo.cierre_estimado === hoyF ? 'El cierre estimado es hoy'
       : pasado ? 'El cierre estimado ya pasó'
         : x.diasQueFaltan === 1 ? 'Queda 1 día' : `Quedan ${x.diasQueFaltan} días`;
-    const momento = el('section', { class: 'tarjeta bloque-plata' }, ...[
-      filaSeccion('cierre', el('span', {}, faltan),
+    const momento = el('section', { class: 'tarjeta bloque-plata momento-plan' },
+      el('p', { class: 'texto-opcion' }, el('span', {}, faltan),
         el('span', { class: 'suave' }, `Cierre estimado: ${fechaCorta(periodo.cierre_estimado, hoyF)}`)),
-      abierta === 'cierre' && el('div', { class: 'acciones-seccion' },
-        el('div', { class: 'pie-detalle' }, boton('Editar plan', () => formPlan(d, hoy(), recargar)))),
-    ].filter(Boolean));
+      el('button', { type: 'button', class: 'editar-plan', 'aria-label': 'Editar plan',
+        onclick: () => formPlan(d, hoy(), recargar) }, lapiz()));
 
     const posicion = posicionCuenta(d);
     const deAhorro = cuentaDeAhorro(d);
     const bajoAhorro = -sinApartar(d);
     const cuentas = el('section', { class: 'tarjeta bloque-plata' }, ...[
-      el('h2', { class: 'titulo-grupo' }, 'Cuentas'),
-      ...[...d.cuentas].sort((a, b) => posicion(a) - posicion(b))
-        .map((cuenta) => [cuenta, saldoCuenta(d, cuenta.id)])
-        .filter(([cuenta, saldo]) => cuenta.activa || saldo !== 0)
-        .map(([cuenta, saldo]) => linea(cuenta.nombre, clp(saldo))),
-      linea('Total', clp(x.total), 'total-cuentas'),
+      filaSeccion('cuentas', el('span', { class: 'linea-plan' },
+        el('span', {}, 'Cuentas'), el('span', { class: 'monto-linea' }, clp(x.total)))),
+      abierta === 'cuentas' && el('div', { class: 'acciones-seccion' },
+        ...[...d.cuentas].sort((a, b) => posicion(a) - posicion(b))
+          .map((cuenta) => [cuenta, saldoCuenta(d, cuenta.id)])
+          .filter(([cuenta, saldo]) => cuenta.activa || saldo !== 0)
+          .map(([cuenta, saldo]) => linea(cuenta.nombre, clp(saldo)))),
+      // El aviso se ve aunque la tarjeta esté plegada
       bajoAhorro > 0 && el('p', { class: 'aviso-negativo', role: 'status' },
         `${deAhorro.nombre} tiene ${clp(bajoAhorro)} menos que tu ahorro acumulado. Corrígelo con un traspaso a ${deAhorro.nombre} o retirando ahorro.`),
     ].filter(Boolean));
 
-    const calculo = el('section', { class: 'tarjeta bloque-plata' }, ...[
-      filaSeccion('calculo', el('span', {}, 'Cómo se calcula')),
-      abierta === 'calculo' && el('div', { class: 'cuenta-calculo' }, ...[
-        linea('Total', clp(x.total)),
-        linea('Ahorro acumulado', resta(x.ahorro)),
-        linea('Por pagar hasta el cierre', resta(x.gastosFuturos)),
-        x.deudas > 0 && linea('Deudas por pagar', resta(x.deudas)),
-        linea('Disponible', clp(x.disponible), 'resultado'),
-        nota('Disponible: lo que queda en tus cuentas después de descontar el ahorro acumulado y lo que tienes por pagar.'),
-        linea('Presupuesto restante', resta(x.presupuestoQueda)),
-        linea('Falta del ahorro del mes', resta(x.porApartar)),
-        linea('Libre', clp(x.libre), 'resultado'),
-        x.porPagarPresupuesto > 0 && nota(
-          `Lo por pagar incluye ${clp(x.porPagarPresupuesto)} de presupuesto, que ya no están en «Presupuesto restante».`),
-        x.deudas > 0 && nota('Las deudas van compensadas por persona.'),
-      ].filter(Boolean)),
-    ].filter(Boolean));
+    const grafico = graficoGasto(gastoPorCategoria(d, periodo));
 
     const cuadrado = d.config.find((x) => x.clave === 'ultimo_cuadre')?.valor;
     const actualizado = el('div', { class: 'pie-actualizacion suave' },
@@ -528,7 +568,7 @@ export async function renderMiPlata(c) {
 
     const consultada = compra && consultarCompra(d, compra, hoyF);
     c.replaceChildren(...[el('h1', { class: 'titulo-plata' }, 'Mi plata'), botonMontos(() => dibujar()), consultada && detalleDeCompra(consultada),
-      cifras, momento, cuentas, calculo, actualizado].filter(Boolean));
+      cifras, momento, cuentas, grafico, actualizado].filter(Boolean));
     if (foco) c.querySelector(foco)?.focus({ preventScroll: true });
   }
 
