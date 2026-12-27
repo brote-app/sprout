@@ -3,6 +3,7 @@
 import { el, clp, preguntar, confirmar } from '../ui.js';
 import { cuadresAfectados, descontarDeAjuste, saldoCuenta, resumenesCorregidos } from '../calc.js';
 import { conCambios } from '../libro.js';
+import { mesesCerrados, totalesDelPeriodo } from '../cierre-plan.js';
 import { fechaCorta } from '../pantallas/primer-uso.js';
 import { duplicadoDe, textoDeRepetido, cuentasQueBajan, textoDeSaldo } from '../revisiones.js';
 
@@ -43,12 +44,28 @@ async function preguntarPorCuadres(datos, cambios) {
 // El mes de un periodo cerrado, dicho como el rango que cubrió
 export const nombreDeMesCerrado = (p) => `${fechaCorta(p.fecha)} – ${fechaCorta(p.resumen.fecha)}`;
 
+// Los ingresos y saldos de un mes cerrado se calculan al mirarlo: no marcan «Corregido», pero se avisa que cambian
+export function cambiosEnTotales(datos, despues) {
+  return mesesCerrados(datos).flatMap((p) => {
+    const [antes, luego] = [datos, despues].map((x) => totalesDelPeriodo(x, p, p.resumen, p.resumen.fecha));
+    const que = [
+      antes.ingresos !== luego.ingresos && 'los ingresos',
+      Object.keys({ ...antes.saldos, ...luego.saldos }).some((id) => antes.saldos[id] !== luego.saldos[id]) && 'los saldos',
+    ].filter(Boolean).join(' y ');
+    return que ? [{ periodo: p, que }] : [];
+  });
+}
+
 function avisoDeMesesCerrados(datos, cambios) {
-  const textos = resumenesCorregidos(datos, conCambios(datos, cambios), '').map((p) => (
+  const despues = conCambios(datos, cambios);
+  const corregidos = resumenesCorregidos(datos, despues, '');
+  const deTotales = cambiosEnTotales(datos, despues).filter((x) => !corregidos.some((p) => p.id === x.periodo.id))
+    .map((x) => `Cambian ${x.que} del mes cerrado ${nombreDeMesCerrado(x.periodo)}.`);
+  const textos = corregidos.map((p) => (
     'corregido' in p.resumen
       ? `Cambia el resumen del mes cerrado ${nombreDeMesCerrado(p)}: quedará «Corregido».`
       : `El resumen del mes cerrado ${nombreDeMesCerrado(p)} vuelve a como estaba al cerrarlo.`));
-  return textos.join('\n') || null;
+  return [...textos, ...deTotales].join('\n') || null;
 }
 
 // «avisos»: lo que quien guarda ya iba a confirmar. Va todo en una sola confirmación.

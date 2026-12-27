@@ -1,8 +1,8 @@
 import { chevron } from '../ui.js';
 // Elegir la categoría de un gasto o ingreso, igual en Registrar e Inicio:
 // con una categoría elegida, un campo de una línea (un toque la cambia).
-// Sin elegir: las más usadas como botones y "Ver todas" abre la grilla completa (en gastos, por tipo).
-// Con completarConElegidas, las marcadas «a la vista» ocupan los espacios que no llenan las usadas.
+// Sin elegir: las que eliges en Ajustes (y, si faltan, las más usadas) como botones y "Ver todas" abre la grilla completa (en gastos, por tipo).
+// Con completarConElegidas, las marcadas «a la vista» van primero y las más usadas llenan los espacios que queden.
 // Sin historial (y sin elegidas que mostrar): la grilla completa.
 // Con siempreALaVista (Registrar → Gasto), las seis no se pliegan al elegir y van en cuadrícula;
 // el enlace «Ver todas» lo pone quien llama.
@@ -24,7 +24,7 @@ function punto(color) {
 const nombreDe = (cat) => (cat.activa ? cat.nombre : `${cat.nombre} (archivada)`);
 
 // Las categorías con más movimientos de este tipo. Si no hay con qué ordenar, devuelve null: se muestran todas.
-// Orden: más usos; con igual número de usos, primero las elegidas (si conElegidas); después, por nombre
+// Orden: primero las elegidas en Ajustes (si conElegidas); después, las de más usos y, si empatan, por nombre
 export function masUsadas(movimientos, aplicaA, categorias, conElegidas = false) {
   const veces = new Map();
   for (const m of movimientos) {
@@ -33,8 +33,8 @@ export function masUsadas(movimientos, aplicaA, categorias, conElegidas = false)
   const elegida = (c) => Number(conElegidas && c.a_la_vista === true);
   if (veces.size === 0 && !categorias.some(elegida)) return null;
   return [...categorias]
-    .sort((a, b) => (veces.get(b.id) ?? 0) - (veces.get(a.id) ?? 0)
-      || elegida(b) - elegida(a)
+    .sort((a, b) => elegida(b) - elegida(a)
+      || (veces.get(b.id) ?? 0) - (veces.get(a.id) ?? 0)
       || a.nombre.localeCompare(b.nombre, 'es'))
     .slice(0, MAS_USADAS);
 }

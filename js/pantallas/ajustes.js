@@ -1,10 +1,10 @@
 import { chevron } from '../ui.js';
 import {
-  el, clp, hoy, parseMonto, esMonto, campo, inputTexto, selector, mostrarErrores, confirmar,
+  el, clp, hoy, parseMonto, esMonto, campo, inputTexto, selector, mostrarErrores, confirmar, dejarAvisoPendiente, mostrarAviso, traducirError,
 } from '../ui.js';
 import { cargarDatos, aplicarCambios, guardar, eliminar } from '../db.js';
 import { saldoCuenta, MES_INICIO } from '../calc.js';
-import { NOMBRE_TIPO_GASTO } from '../componentes/categorias.js';
+import { NOMBRE_TIPO_GASTO, MAS_USADAS } from '../componentes/categorias.js';
 import { exportarConAviso, botonRestaurar, pantallaRestaurado, fechaHora } from '../respaldo.js';
 import {
   conexionDe, hayConexion, crearCodigo, guardarConexion, quitarConexion, probarConexion, intentar, urlValida,
@@ -69,6 +69,19 @@ function botones(zona, alGuardar, alEliminar, volverA) {
     onclick: async () => { if (await confirmar('¿Eliminar?', 'Eliminar')) ejecutar(bEliminar, alEliminar); } }, 'Eliminar');
   // Sin botón de eliminar no se devuelve nada en su lugar: replaceChildren escribiría «null»
   return [zona, bGuardar, bEliminar].filter(Boolean);
+}
+
+// Elimina algo sin uso y deja el aviso con «Deshacer», que lo devuelve tal como estaba
+async function eliminarConDeshacer(store, obj) {
+  await eliminar(store, obj.id);
+  dejarAvisoPendiente(`Eliminado: ${obj.nombre}`, async () => {
+    try {
+      await aplicarCambios({ guardar: [{ store, obj }] }, { deshacer: true });
+      window.dispatchEvent(new Event('hashchange'));
+    } catch (e) {
+      mostrarAviso(`No se pudo deshacer: ${traducirError(e.errores?.[0] ?? e.message)}`);
+    }
+  });
 }
 
 // ---------- Uso (para saber si algo se puede eliminar) ----------
@@ -194,7 +207,7 @@ function formCuenta(c, d, id) {
     if (e.length) return e;
     await guardar('cuentas', { id, nombre, tipo: f.tipo, saldo_inicial: saldo, activa: f.activa });
   };
-  const alEliminar = cuenta && !cuentaEnUso(d, id) ? () => eliminar('cuentas', id) : null;
+  const alEliminar = cuenta && !cuentaEnUso(d, id) ? () => eliminarConDeshacer('cuentas', cuenta) : null;
 
   c.replaceChildren(
     ...encabezado(cuenta ? cuenta.nombre : 'Agregar cuenta', '#/ajustes/cuentas'),
@@ -223,6 +236,8 @@ function listaCategorias(c, d) {
 
   c.replaceChildren(
     ...encabezado('Categorías'),
+    el('div', { class: 'lista' }, filaEnlace('#/ajustes/categorias/primeras', 'Las que se ven primero',
+      nombresALaVista(d) || 'Las más usadas', '›')),
     ...grupos.map(([titulo, filtro]) => {
       const cats = d.categorias.filter(filtro);
       if (cats.length === 0) return null;
@@ -245,6 +260,48 @@ function listaCategorias(c, d) {
   );
 }
 
+// Las elegidas para verse primero en Registrar e Inicio
+const aLaVista = (d) => d.categorias.filter((x) => x.activa && x.aplica_a === 'gasto' && x.a_la_vista === true);
+const nombresALaVista = (d) => aLaVista(d).map((x) => x.nombre).sort((a, b) => a.localeCompare(b, 'es')).join(', ');
+
+function categoriasPrimeras(c, d) {
+  const gastos = d.categorias.filter((x) => x.activa && x.aplica_a === 'gasto')
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  const elegidas = new Set(aLaVista(d).map((x) => x.id));
+  const zona = el('div', { class: 'errores', role: 'alert' });
+  const cuenta = el('p', { class: 'suave', 'aria-live': 'polite' });
+  const casillas = new Map();
+
+  // Con el máximo elegido, las demás esperan a que se suelte una
+  const actualizar = () => {
+    cuenta.textContent = `${elegidas.size} de ${MAS_USADAS}`;
+    for (const [id, casillaCat] of casillas) casillaCat.disabled = elegidas.size >= MAS_USADAS && !elegidas.has(id);
+  };
+  const filas = gastos.map((cat) => {
+    const casillaCat = el('input', { type: 'checkbox', checked: elegidas.has(cat.id), onchange: (e) => {
+      if (e.target.checked) elegidas.add(cat.id);
+      else elegidas.delete(cat.id);
+      actualizar();
+    } });
+    casillas.set(cat.id, casillaCat);
+    return el('label', { class: 'check' }, casillaCat, cat.nombre);
+  });
+  actualizar();
+
+  const alGuardar = async () => {
+    const cambian = d.categorias.filter((x) => x.aplica_a === 'gasto' && (x.a_la_vista === true) !== elegidas.has(x.id));
+    if (cambian.length === 0) return;
+    await aplicarCambios({ guardar: cambian.map((x) => ({ store: 'categorias', obj: { ...x, a_la_vista: elegidas.has(x.id) } })) });
+  };
+
+  c.replaceChildren(
+    ...encabezado('Las que se ven primero', '#/ajustes/categorias'),
+    el('p', { class: 'suave' }, `Elige hasta ${MAS_USADAS} para Registrar e Inicio. Si eliges menos, se completan con las más usadas.`),
+    el('div', { class: 'tarjeta' }, cuenta, ...filas),
+    ...botones(zona, alGuardar, null, '#/ajustes/categorias'),
+  );
+}
+
 function formCategoria(c, d, id) {
   const cat = id ? d.categorias.find((x) => x.id === id) : null;
   const protegida = cat && PROTEGIDA(cat);
@@ -259,7 +316,7 @@ function formCategoria(c, d, id) {
     activa: cat?.activa ?? true,
   };
   const zona = el('div', { class: 'errores', role: 'alert' });
-  const guardadas = d.personas.filter((p) => p.guardada).map((p) => [p.id, p.nombre]);
+  const personas = d.personas.map((p) => [p.id, p.nombre]);
 
   const alGuardar = async () => {
     const e = [];
@@ -279,7 +336,7 @@ function formCategoria(c, d, id) {
     if (deClases) obj.de_clases = true;
     await guardar('categorias', obj);
   };
-  const alEliminar = cat && !protegida && !deClases && !categoriaEnUso(d, id) ? () => eliminar('categorias', id) : null;
+  const alEliminar = cat && !protegida && !deClases && !categoriaEnUso(d, id) ? () => eliminarConDeshacer('categorias', cat) : null;
 
   function dibujar() {
     const color = el('input', { type: 'color', value: f.color, class: 'input-color',
@@ -298,7 +355,7 @@ function formCategoria(c, d, id) {
         f.aplica_a === 'gasto' && campo('Cuenta habitual', selector(f, 'cuenta',
           d.cuentas.filter((x) => x.activa || x.id === f.cuenta).map((x) => [x.id, x.nombre]))),
                 f.aplica_a === 'gasto' && campo('Para quién, por defecto',
-          selector(f, 'para', [['', 'Yo'], ...guardadas])),
+          selector(f, 'para', [['', 'Yo'], ...personas])),
                 cat && !protegida && !deClases && casilla(f, 'activa', 'Activa'),
         deClases && el('p', { class: 'suave' }, 'La usan los ingresos por clases: puedes renombrarla, no quitarla.'),
         cat && !protegida && !deClases && !alEliminar && el('p', { class: 'suave' }, 'Ya se usó: puedes desactivarla.'),
@@ -602,7 +659,7 @@ export async function renderAjustes(c, params = []) {
   const nuevo = id === 'nueva' || id === 'nuevo';
   const vistas = {
     cuentas: () => (id ? formCuenta(c, d, nuevo ? null : id) : listaCuentas(c, d)),
-    categorias: () => (id ? formCategoria(c, d, nuevo ? null : id) : listaCategorias(c, d)),
+    categorias: () => (id === 'primeras' ? categoriasPrimeras(c, d) : id ? formCategoria(c, d, nuevo ? null : id) : listaCategorias(c, d)),
     margen: () => pocoMargen(c, d),
     cuadre: () => cuadre(c, d),
     personaje: () => personaje(c, d),

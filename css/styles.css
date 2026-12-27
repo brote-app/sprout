@@ -3977,3 +3977,30 @@ body:has(#app > .inicio)::before {
   -webkit-appearance: none;
   appearance: none;
 }
+
+/* =========================================================
+   Pendientes: lo atrasado, arriba y destacado
+   ========================================================= */
+
+.tarjeta.atrasados {
+  border: 1.5px solid var(--color-negativo);
+}
+
+.tarjeta.atrasados .titulo-grupo {
+  margin: var(--esp-2) 0;
+  color: var(--color-negativo);
+}
+
+/* Recibe el cursor un instante para que iPhone abra el teclado (ver app.js). 16 px: sin zoom al enfocarlo */
+.teclado-puente {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  font-size: 16px;
+  pointer-events: none;
+}

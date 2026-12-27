@@ -703,7 +703,7 @@ async function quitarLoPorVenir(boton, zona) {
   boton.disabled = true;
   try {
     const datos = await cargarDatos();
-    const p = pendienteDe(datos, f.editaPorVenir);
+    const p = pendienteDe(datos, f.editaPorVenir || f.resuelve);
     if (!p) throw new Error('Eso ya no está pendiente');
     const alcance = p.cada_mes ? await preguntarAlcance('Se repite cada mes. ¿Qué quitas?') : {};
     if (!alcance) return;
@@ -904,8 +904,7 @@ async function guardarCorreccion(mov, nuevas, comoSiempre, zona) {
   const final = await confirmarCambios(datos, cambios, { avisos: [revision.aviso] });
   if (!final) return false;
   if (!resto) {
-    await aplicarCambios(final);
-    marcarGuardado();
+    await aplicarConDeshacer(datos, final, 'Cambios guardados');
     return true;
   }
   await aplicarConDeshacer(datos, final, resto.queda > 0
@@ -940,7 +939,7 @@ async function guardar(boton, zona, otro = false) {
 
   const monto = parseMonto(f.monto);
   const errorMonto = errorDeMonto(monto, 1);
-  if (errorMonto) falla('monto', errorMonto);
+  if (errorMonto) falla('monto', f.resuelve && monto === 0 ? 'Si ya no hay nada que mover, usa «Ya no va», arriba.' : errorMonto);
   const anteriorAPartida = f.fecha && DESDE_LA_PARTIDA.includes(f.tipo) ? errorFechaMovimiento(d, f.fecha) : null;
   if (!f.fecha) falla('fecha', 'Falta la fecha');
   else if (anteriorAPartida) falla('fecha', anteriorAPartida);
@@ -1365,6 +1364,9 @@ function dibujar(c) {
 
   const botonQuitar = f.editaPorVenir && el('button', { type: 'button', class: 'boton secundario ancho peligro',
     onclick: () => quitarLoPorVenir(botonQuitar, zonaErrores) }, 'Quitar');
+  // Lo anotado que al final no se pagará, recibirá o hará: se quita sin pasar por «Editar»
+  const botonYaNoVa = resuelto && el('button', { type: 'button', class: 'enlace enlace-agregar',
+    onclick: () => quitarLoPorVenir(botonYaNoVa, zonaErrores) }, 'Ya no va');
   const deResolver = Boolean(resuelto || f.editaPorVenir);
   const volver = original ? [volverA, volverA.startsWith('#/personas') ? '‹ Persona' : '‹ Movimientos']
     : deResolver ? [volverA, '‹ Pendientes'] : null;
@@ -1374,7 +1376,7 @@ function dibujar(c) {
     volver && el('a', { href: volver[0], class: 'volver' }, volver[1]),
     el('h1', {}, tituloDePantalla(resuelto)),
     original && resumenEdicion(),
-    resuelto && resumenPorResolver(resuelto),
+    resuelto && resumenPorResolver(resuelto, botonYaNoVa),
     // El tipo no se cambia al editar ni al marcar algo como pagado
     !original && !deResolver && pestanas,
     pagarRecibir,
@@ -1411,11 +1413,12 @@ function tituloDePantalla(resuelto) {
 }
 
 // Qué se está marcando como pagado, recibido o hecho, y por dónde se edita
-function resumenPorResolver(p) {
+function resumenPorResolver(p, botonYaNoVa) {
   const detalle = [p.vence ? fechaCorta(p.vence, hoy()) : 'Sin fecha', p.cada_mes && 'Cada mes'].filter(Boolean);
   return el('section', { class: 'tarjeta' },
     el('div', { class: 'fila-resumen-pago' },
       el('span', { class: 'texto-opcion' }, el('span', {}, p.nombre), el('span', { class: 'suave' }, detalle.join(' · '))),
+      botonYaNoVa,
       p.tipo === 'traspaso'
         ? el('button', { type: 'button', class: 'enlace enlace-agregar', onclick: () => formPorHacer(d, p) }, 'Editar ›')
         : el('a', { href: `#/registrar/editar-porvenir/${p.id}`, class: 'enlace enlace-agregar' }, 'Editar ›')));

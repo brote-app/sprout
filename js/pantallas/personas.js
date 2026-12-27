@@ -37,7 +37,6 @@ export function proximosCumpleanos(personas, fecha, dias) {
 const filaPersona = (p) => el('a', { href: `#/personas/${p.id}`, class: 'fila-mov' },
   el('span', { class: 'texto-mov' },
     el('span', {}, p.nombre),
-    !p.guardada && el('span', { class: 'suave detalle' }, 'ocasional'),
   ),
   p.saldo !== 0 && el('span', { class: p.saldo < 0 ? 'monto-mov negativo' : 'monto-mov positivo' }, clp(Math.abs(p.saldo))),
 );
@@ -58,9 +57,7 @@ const tarjetaCumples = (cumples) => cumples.length > 0 && el('section', { class:
 );
 
 function lista(c, d) {
-  const visibles = d.personas
-    .map((p) => ({ ...p, saldo: saldoPersona(d, p.id) }))
-    .filter((p) => p.guardada || p.saldo !== 0);
+  const visibles = d.personas.map((p) => ({ ...p, saldo: saldoPersona(d, p.id) }));
 
   const porNombre = (a, b) => a.nombre.localeCompare(b.nombre);
   const teDeben = visibles.filter((p) => p.saldo > 0).sort((a, b) => b.saldo - a.saldo || porNombre(a, b));
@@ -120,7 +117,7 @@ function formulario(c, d, id) {
     valorClase: persona?.valor_clase !== undefined ? String(persona.valor_clase) : '',
     nota: persona?.nota ?? '',
   };
-  f.verMas = Boolean(persona?.cumpleanos || persona?.nota || persona?.valor_clase !== undefined);
+  f.verMas = Boolean(persona?.cumpleanos || persona?.nota);
   let detallesMas = null;
 
   const zonaErrores = el('div', { class: 'errores', role: 'alert' });
@@ -135,7 +132,7 @@ function formulario(c, d, id) {
       onchange: (e) => { f.guardada = e.target.checked; } });
 
     const estudianteCheck = el('input', { type: 'checkbox', checked: f.estudiante,
-      onchange: (e) => { f.estudiante = e.target.checked; f.estudianteTocado = true; } });
+      onchange: (e) => { f.estudiante = e.target.checked; f.estudianteTocado = true; dibujar(); } });
 
     const boton = el('button', { type: 'button', class: 'boton ancho', onclick: () => guardarPersona(boton) },
       'Guardar');
@@ -146,7 +143,6 @@ function formulario(c, d, id) {
         campo('Día de cumpleaños', inputTexto(f, 'dia', { inputmode: 'numeric', placeholder: '—' })),
         campo('Mes', selector(f, 'mes', [['', '—'], ...MESES.map((n, k) => [String(k + 1), n])])),
       ),
-      campo('Valor habitual de clase (opcional)', inputMiles(f, 'valorClase')),
       campo('Nota', nota),
     );
 
@@ -155,8 +151,9 @@ function formulario(c, d, id) {
       el('h1', {}, persona ? `Editar ${persona.nombre}` : 'Agregar persona'),
       el('div', { class: 'tarjeta' },
         campo('Nombre', inputTexto(f, 'nombre')),
-        el('label', { class: 'check' }, guardadaCheck, 'Mostrar siempre en las listas'),
+        el('label', { class: 'check' }, guardadaCheck, 'Mostrar primero al registrar'),
         el('label', { class: 'check' }, estudianteCheck, 'Estudiante'),
+        f.estudiante && campo('Valor habitual de clase (opcional)', inputMiles(f, 'valorClase')),
       ),
       el('div', { class: 'tarjeta' },
         campo('Saldo inicial', selector(f, 'deuda',
@@ -204,9 +201,12 @@ function formulario(c, d, id) {
     // El regalo estimado ya no se edita: si una persona lo tiene guardado, se conserva
     if (persona?.regalo_estimado !== undefined) obj.regalo_estimado = persona.regalo_estimado;
 
-    if (f.valorClase.trim() !== '') {
+    if (!f.estudiante) {
+      // Sin la marca, el campo no se ve: se conserva lo que ya tenía
+      if (persona?.valor_clase !== undefined) obj.valor_clase = persona.valor_clase;
+    } else if (f.valorClase.trim() !== '') {
       const v = parseMonto(f.valorClase);
-      if (!esMonto(v, 1)) erroresMas.push('El valor de la clase tiene que ser mayor que 0');
+      if (!esMonto(v, 1)) errores.push('El valor de la clase tiene que ser mayor que 0');
       else obj.valor_clase = v;
     }
 

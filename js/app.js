@@ -145,6 +145,22 @@ async function mostrarRuta() {
   }
 }
 
+// iPhone abre el teclado solo si el cursor llega a un campo dentro del mismo toque, y Registrar tarda un poco en
+// dibujarse. Al tocar «Registrar», un campo invisible recibe el cursor al tiro y el monto lo toma después
+let tecladoPuente = null;
+function soltarTecladoPuente() {
+  tecladoPuente?.remove();
+  tecladoPuente = null;
+}
+document.addEventListener('click', (ev) => {
+  if (!ev.target.closest?.('a[href="#/registrar"]') || location.hash.startsWith('#/registrar')) return;
+  if (haySinGuardar()) return; // primero se pregunta si se descarta
+  soltarTecladoPuente();
+  tecladoPuente = el('input', { type: 'text', inputmode: 'numeric', class: 'teclado-puente', 'aria-hidden': 'true', tabindex: '-1' });
+  document.body.append(tecladoPuente);
+  tecladoPuente.focus({ preventScroll: true });
+});
+
 async function dibujarRuta() {
   registrarRuta(location.hash);
 
@@ -196,6 +212,7 @@ async function dibujarRuta() {
   } catch (e) {
     contenedor.replaceChildren(el('p', { class: 'error' }, `Error: ${e.message}`));
   }
+  soltarTecladoPuente();
   window.scrollTo(0, 0);
   mostrarAvisoPendiente();
 }

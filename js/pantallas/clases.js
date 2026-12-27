@@ -6,6 +6,7 @@ import { cargarDatos, aplicarCambios } from '../db.js';
 import { mesDe } from '../calc.js';
 import * as cl from '../clases.js';
 import { revisarAntesDeGuardar, avisoDeCompensacion } from '../libro.js';
+import { inverso } from '../porvenir.js';
 import { fechaCorta, inputMiles } from './primer-uso.js';
 import { confirmarCambios, devolverAjustes } from '../componentes/antes-de-guardar.js';
 
@@ -163,7 +164,15 @@ function formulario(c, d, original) {
     await aplicarCambios(final);
 
     if (original) {
-      dejarAvisoPendiente('Cambios guardados');
+      const volver = inverso(datos, final);
+      dejarAvisoPendiente('Cambios guardados', async () => {
+        try {
+          await aplicarCambios(volver, { deshacer: true });
+          window.dispatchEvent(new HashChangeEvent('hashchange'));
+        } catch (e) {
+          mostrarAviso(`No se pudo deshacer: ${traducirError(e.errores?.[0] ?? e.message)}`);
+        }
+      });
     } else {
       const quien = nombre || d.personas.find((p) => p.id === personaId).nombre;
       // Deshacer: se borra la clase y la persona vuelve a como estaba (o se borra, si era nueva)

@@ -8,7 +8,7 @@ import {
 import { cargarDatos, aplicarCambios } from '../db.js';
 import { saldoPersona, faltaPlanificado, efectoEnPersona, clasesVigentes, cifrasPeriodo } from '../calc.js';
 import {
-  listaPorVenir, listaPorHacer, vecesHasta, crearPorHacer, editarPorHacer, hacerTramite, quitarPorVenir, inverso,
+  listaPorVenir, listaPorHacer, vecesHasta, crearPorHacer, editarPorHacer, hacerTramite, quitarPorVenir, inverso, esPorVenir,
 } from '../porvenir.js';
 import { fechaCorta, abrirFormulario, inputMiles } from './primer-uso.js';
 import { formAhorro } from './mi-plata.js';
@@ -40,10 +40,11 @@ export function contarPendientes(d, hoyF) {
 }
 
 // Lo que ya venció: pagos, ingresos y traspasos de «Antes del cierre» con fecha anterior a hoy
+const esAtrasado = (hoyF) => (p) => Boolean(p.vence) && p.vence < hoyF;
 export function contarAtrasados(d, hoyF) {
   const porVenir = listaPorVenir(d, hoyF);
   if (!porVenir) return 0;
-  return [...porVenir.antes, ...listaPorHacer(d, hoyF).antes].filter((p) => p.vence && p.vence < hoyF).length;
+  return [...porVenir.antes, ...listaPorHacer(d, hoyF).antes].filter(esAtrasado(hoyF)).length;
 }
 
 function plegable(clave, titulo, contenido, redibujar, clase = 'titulo-grupo') {
@@ -64,16 +65,18 @@ function filaPendiente(href, titulo, monto, detalle) {
 }
 
 // estado: lo que se dice de lo que ya cuenta («Reservado» o «Aún no suma a libre»)
-function filasPorVenir(d, lista, hoyF, horizonte) {
-  return el('ul', { class: 'lista-pendientes' }, lista.map((p) => {
-    const veces = horizonte ? vecesHasta(p, horizonte) : 1;
-    const fecha = !p.vence ? 'Sin fecha'
-      : p.vence < hoyF ? `Atrasado · ${fechaCorta(p.vence, hoyF)}` : fechaCorta(p.vence, hoyF);
-    const repite = p.cada_mes && (veces > 1 ? `Cada mes (${veces} veces hasta el cierre)` : 'Cada mes');
-    const estado = horizonte && (p.tipo === 'gasto' ? 'Reservado' : 'Aún no suma a libre');
-    return filaPendiente(`#/registrar/resolver/${p.id}`, p.nombre, clp(faltaPlanificado(d, p)),
-      [fecha, repite, estado].filter(Boolean).join(' · '));
-  }));
+// conTipo: dice además si es por pagar o por recibir (en Atrasados van juntos)
+const filasPorVenir = (d, lista, hoyF, horizonte) =>
+  el('ul', { class: 'lista-pendientes' }, lista.map((p) => filaPorVenir(d, p, hoyF, horizonte)));
+
+function filaPorVenir(d, p, hoyF, horizonte, conTipo = false) {
+  const veces = horizonte ? vecesHasta(p, horizonte) : 1;
+  const fecha = !p.vence ? 'Sin fecha'
+    : p.vence < hoyF ? `Atrasado · ${fechaCorta(p.vence, hoyF)}` : fechaCorta(p.vence, hoyF);
+  const repite = p.cada_mes && (veces > 1 ? `Cada mes (${veces} veces hasta el cierre)` : 'Cada mes');
+  const estado = horizonte && (p.tipo === 'gasto' ? 'Reservado' : 'Aún no suma a libre');
+  return filaPendiente(`#/registrar/resolver/${p.id}`, p.nombre, clp(faltaPlanificado(d, p)),
+    [conTipo && (p.tipo === 'gasto' ? 'Por pagar' : 'Por recibir'), fecha, repite, estado].filter(Boolean).join(' · '));
 }
 
 function porTipo(d, lista, hoyF, horizonte) {
@@ -310,14 +313,20 @@ export async function renderPendientes(c) {
   const sinSaldo = conSaldo.filter((p) => p.saldo === 0 && conHistoria(p));
   const hacer = listaPorHacer(d, hoyF);
   const { porApartar } = cifrasPeriodo(d, hoyF);
+  // Lo atrasado va aparte, arriba y siempre abierto; en su sección queda solo lo demás
+  const atrasado = esAtrasado(hoyF);
+  const atrasados = [...lista.antes, ...hacer.antes].filter(atrasado)
+    .sort((a, b) => a.vence.localeCompare(b.vence) || (a.orden ?? 0) - (b.orden ?? 0));
+  const venirAlDia = lista.antes.filter((p) => !atrasado(p));
+  const hacerAlDia = hacer.antes.filter((p) => !atrasado(p));
   // Redibuja la pantalla en que estés (el «Deshacer» puede tocarse desde otra)
   const recargar = () => window.dispatchEvent(new Event('hashchange'));
 
   const dibujar = (foco) => {
     const porVenir = () => el('div', {},
       el('p', { class: 'suave nota-seccion' }, `Antes del cierre · ${fechaCorta(lista.cierre, hoyF)}`),
-      lista.antes.length === 0 && el('p', { class: 'suave' }, 'Nada antes del cierre'),
-      ...porTipo(d, lista.antes, hoyF, lista.horizonte).flat().filter(Boolean),
+      venirAlDia.length === 0 && el('p', { class: 'suave' }, atrasados.length > 0 ? 'Nada más antes del cierre' : 'Nada antes del cierre'),
+      ...porTipo(d, venirAlDia, hoyF, lista.horizonte).flat().filter(Boolean),
       lista.despues.length > 0 && el('div', { class: 'mas-adelante' },
         plegable('adelante', `Más adelante (${lista.despues.length})`, () => el('div', {},
           el('p', { class: 'suave nota-seccion' }, 'Todavía no cuenta'),
@@ -334,13 +343,13 @@ export async function renderPendientes(c) {
           sinSaldo.map((p) => filaPendiente(`#/personas/${p.id}`, p.nombre, '', 'A mano'))), dibujar, 'sub')));
 
     const notas = notasPorHacer(d);
-    const cuantosHacer = (porApartar > 0 ? 1 : 0) + hacer.antes.length + notas.length;
+    const cuantosHacer = (porApartar > 0 ? 1 : 0) + hacerAlDia.length + notas.length;
     const porHacer = () => el('div', {},
       cuantosHacer === 0 && el('p', { class: 'suave' }, 'Nada por hacer'),
       cuantosHacer > 0 && el('ul', { class: 'lista-pendientes' }, ...[
         porApartar > 0 && filaConAccion('Apartar ahorro del mes', clp(porApartar), 'Falta por apartar',
           () => formAhorro(d, hoy(), { retirar: false }, recargar)),
-        ...hacer.antes.map((p) => filaDeHacer(d, p, hoyF, hacer.horizonte)),
+        ...hacerAlDia.map((p) => filaDeHacer(d, p, hoyF, hacer.horizonte)),
         ...notas.map((m) => el('li', {},
           el('label', { class: 'check fila-pendiente' },
             el('input', { type: 'checkbox', onchange: (e) => marcarNota(c, m, e.target) }),
@@ -357,8 +366,12 @@ export async function renderPendientes(c) {
 
     c.replaceChildren(...[
       el('h1', { class: 'titulo-pendientes' }, 'Pendientes'),
+      atrasados.length > 0 && el('section', { class: 'tarjeta pendientes atrasados' },
+        el('h2', { class: 'titulo-grupo' }, `Atrasados (${atrasados.length})`),
+        el('ul', { class: 'lista-pendientes' }, atrasados.map((p) => (esPorVenir(p)
+          ? filaPorVenir(d, p, hoyF, lista.horizonte, true) : filaDeHacer(d, p, hoyF, hacer.horizonte))))),
       el('section', { class: 'tarjeta pendientes' },
-        plegable('porVenir', `Por venir (${lista.antes.length})`, porVenir, dibujar)),
+        plegable('porVenir', `Por venir (${venirAlDia.length})`, porVenir, dibujar)),
       el('section', { class: 'tarjeta pendientes' },
         plegable('personas', `Con personas (${personas.length})`, conPersonas, dibujar)),
       el('section', { class: 'tarjeta pendientes' },
