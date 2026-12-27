@@ -164,9 +164,8 @@ function marcarPantalla(nombre, ruta, params) {
     boton.classList.toggle('activa', boton.dataset.ruta === marcada);
   }
 
-  const paso = cierreEnCurso();
-  volverAlCierre.hidden = !paso || nombre === 'cierre' || Boolean(pantalla.sinBarra);
-  volverAlCierre.textContent = `‹ Volver al cierre (paso ${paso} de 4)`;
+  volverAlCierre.hidden = !cierreEnCurso() || nombre === 'cierre' || Boolean(pantalla.sinBarra);
+  volverAlCierre.textContent = '‹ Volver a Empezar el mes';
 }
 
 // ---------- Registrar al tiro ----------

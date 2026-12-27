@@ -110,13 +110,13 @@ export function cambiosDeDeposito(datos, { personaId, monto, cuentaId, fecha, ma
 
 // Hasta el cierre del periodo (como el Libre estimado): lo que ya te debe, lo que vas a pagar por la persona
 // y lo por recibir de ella. Un saldo a su favor se resta. null: sin plan, o no hay nada por venir
-export function paraPedirle(datos, personaId, hoy) {
+export function paraPedirle(datos, personaId, hoy, hastaCuando) {
   const persona = datos.personas.find((p) => p.id === personaId);
   const periodo = periodoActual(datos);
   if (!persona || !periodo) return null;
-  const hasta = periodo.cierre_estimado > hoy ? periodo.cierre_estimado : hoy;
+  const hasta = hastaCuando ?? (periodo.cierre_estimado > hoy ? periodo.cierre_estimado : hoy);
   const filas = (tipo, esSuyo) => datos.planificados.filter((p) => p.tipo === tipo && esSuyo(p))
-    .map((p) => ({ nombre: p.nombre, vence: p.vence, monto: montoHasta(datos, p, hasta),
+    .map((p) => ({ id: p.id, nombre: p.nombre, vence: p.vence, monto: montoHasta(datos, p, hasta),
       // Un mensual atrasado cuenta una vez por cada mes que entra
       repetido: Boolean(p.cada_mes) && montoHasta(datos, p, hasta) > faltaPlanificado(datos, p) }))
     .filter((x) => x.monto > 0)

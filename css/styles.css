@@ -3247,14 +3247,6 @@ a.fila-seccion {
 }
 
 /* Sin título arriba, la tarjeta necesita un poco más de aire */
-.tarjeta.bloque-plata.lista-ingresos {
-  padding-block: var(--esp-3);
-}
-
-.ingreso-sin-llegar {
-  padding-block: var(--esp-2);
-}
-
 .aviso-apartar {
   margin-block: var(--esp-2);
   padding: var(--esp-2) var(--esp-3);
@@ -4230,4 +4222,32 @@ body:has(#app > .inicio)::before {
 
 .barra-elegidos .boton {
   margin: 0;
+}
+
+/* «Empezar el mes»: la cifra de arriba, lo que viene por persona y la comparación de saldos */
+.puede-ahorrar .cifra-ahorrar {
+  font-size: 2rem;
+  font-weight: 700;
+  margin: 0 0 0.4rem;
+}
+
+.puede-ahorrar {
+  margin-bottom: var(--esp-4);
+}
+
+.puede-ahorrar .etiqueta {
+  margin: 0;
+}
+
+.fila-viene .resumen-viene {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin-left: auto;
+  padding-right: 0.5rem;
+}
+
+.comparar-cuenta h3 {
+  margin: 1rem 0 0;
+  font-size: 1rem;
 }

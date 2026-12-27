@@ -1625,6 +1625,8 @@ function resumenPorResolver(p, botonYaNoVa) {
         : el('a', { href: `#/registrar/editar-porvenir/${p.id}`, class: 'enlace enlace-agregar' }, 'Editar ›')));
 }
 
+let origenPorVenir = '#/pendientes';
+
 // Lo que se está marcando o editando desde Pendientes. false: ya no está pendiente
 function partirDesdePorVenir(opciones) {
   const p = pendienteDe(d, opciones.resolver ?? opciones.editarPorVenir);
@@ -1705,7 +1707,7 @@ export function abrirRegistrar(c, datos, opciones = {}) {
   } else {
     f = formularioInicial();
     // Después de guardar se vuelve a donde estabas
-    volverA = rutaDeVuelta(['#/pendientes', '#/movimientos', '#/personas', '#/mas', '#/ajustes', '#/clases', '#/plan'],
+    volverA = rutaDeVuelta(['#/pendientes', '#/movimientos', '#/personas', '#/mas', '#/ajustes', '#/clases', '#/plan', '#/cierre'],
       '#/inicio');
     if (opciones.nuevoPorVenir) f.cuando = 'por_venir';
     // Desde la ficha de una persona: pagué algo para ella, o me pasó plata
@@ -1715,7 +1717,10 @@ export function abrirRegistrar(c, datos, opciones = {}) {
       f.quienPresto = opciones.de;
     }
     if (opciones.resolver || opciones.editarPorVenir) {
-      volverA = '#/pendientes';
+      // Se vuelve a Pendientes, o a «Empezar el mes» si desde ahí se llegó (también pasando por «Editar»)
+      const antes = rutaDeVuelta(['#/cierre', '#/registrar/resolver'], '#/pendientes');
+      if (!antes.startsWith('#/registrar')) origenPorVenir = antes;
+      volverA = origenPorVenir;
       if (!partirDesdePorVenir(opciones)) {
         c.replaceChildren(el('p', { class: 'suave' }, 'Eso ya no está pendiente.'),
           el('a', { href: '#/pendientes', class: 'enlace enlace-agregar' }, '‹ Pendientes'));

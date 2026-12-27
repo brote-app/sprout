@@ -2,11 +2,12 @@
 // Funciones puras, sin pantalla ni base de datos. El «mes» es el periodo: va de un plan aprobado al siguiente.
 import {
   cifrasPeriodo, periodoActual, estadoMeta, sumarMeses, montoHasta, esDePresupuesto, saldoPersona,
-  figurasDePeriodo, periodoDe, efectoEnCuenta,
+  figurasDePeriodo, periodoDe, efectoEnCuenta, faltaPlanificado,
 } from './calc.js';
 import { parseMonto, esMonto } from './ui.js';
-import { listaPorVenir, listaPorHacer, editarPorVenir, siguienteVez } from './porvenir.js';
+import { listaPorVenir, listaPorHacer } from './porvenir.js';
 import { ingresosPorClases } from './clases.js';
+import { paraPedirle } from './deposito.js';
 
 const suma = (xs, f) => xs.reduce((s, x) => s + f(x), 0);
 
@@ -103,6 +104,27 @@ export function planPrevisto(datos, f, hoy) {
   return cifrasPeriodo(conPlanNuevo(datos, periodoNuevo(f, hoy, '(nuevo)')), hoy);
 }
 
+// Lo más que se puede poner como ahorro del mes sin que el libre estimado quede negativo: cuenta lo que falta
+// llegar. Negativo: es lo que falta aun sin ahorrar. No depende del ahorro escrito
+export const puedeAhorrar = (previsto) => previsto.libreEstimado + previsto.porApartar;
+
+// Lo que viene hasta el cierre nuevo, separado en lo tuyo y lo de cada persona. Lo de una persona es lo mismo
+// que «Para pedirle» de su ficha, con la fecha del plan que se está armando
+export function loQueViene(datos, hoy, hasta) {
+  const mios = (tipo) => datos.planificados.filter((p) => p.tipo === tipo && !p.persona_id)
+    .map((p) => ({ id: p.id, nombre: p.nombre, vence: p.vence, monto: montoHasta(datos, p, hasta),
+      repetido: Boolean(p.cada_mes) && montoHasta(datos, p, hasta) > faltaPlanificado(datos, p) }))
+    .filter((x) => x.monto > 0)
+    .sort((a, b) => (a.vence ?? '9999').localeCompare(b.vence ?? '9999'));
+  const personas = datos.personas.map((p) => {
+    const x = paraPedirle(datos, p.id, hoy, hasta);
+    const saldo = x?.saldo ?? saldoPersona(datos, p.id);
+    return { id: p.id, nombre: p.nombre, saldo, porPagar: x?.porPagar ?? [], porRecibir: x?.porRecibir ?? [],
+      total: x?.total ?? saldo };
+  }).filter((p) => p.saldo !== 0 || p.porPagar.length > 0 || p.porRecibir.length > 0);
+  return { mio: { porPagar: mios('gasto'), porRecibir: mios('ingreso') }, personas };
+}
+
 // Los gastos anotados que el plan nuevo cuenta (hasta su cierre, con las repeticiones)
 export function anotadosHasta(datos, cierre) {
   return datos.planificados.filter((p) => p.tipo === 'gasto')
@@ -148,20 +170,6 @@ export function cambiosAlReabrir(datos) {
 }
 
 // ---------- Resolver ----------
-
-// Lo por recibir de «Antes del cierre» que sigue sin llegar
-export const ingresosSinLlegar = (datos, hoy) =>
-  listaPorVenir(datos, hoy).antes.filter((p) => p.tipo === 'ingreso');
-
-// Cambiar o quitar la fecha en que se espera algo. En algo mensual cambia solo esta vez:
-// la repetición sigue desde la siguiente, también si esta queda sin fecha
-export function cambiarFechaEsperada(datos, p, vence) {
-  const cambios = editarPorVenir(datos, p, {
-    monto: p.monto_estimado, nombre: p.nombre, categoriaId: p.categoria_id, vence, repite: Boolean(p.cada_mes),
-  }, { soloEstaVez: true });
-  if (p.cada_mes && !vence) cambios.guardar.push({ store: 'planificados', obj: siguienteVez(p) });
-  return cambios;
-}
 
 // Lo que sigue pendiente (se puede cerrar igual)
 export function loPendiente(datos, hoy) {

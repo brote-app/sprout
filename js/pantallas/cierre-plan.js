@@ -1,16 +1,18 @@
 import { chevron } from '../ui.js';
-// Cierre de mes con un plan aprobado, en cuatro pasos: comparar saldos, resolver, resumen y plan, y confirmar.
-// Lo que se ajusta o resuelve se guarda al momento; solo «Cerrar mes» cierra el periodo y aprueba el plan nuevo
+// Cierre de mes con un plan aprobado, en una sola pantalla («Empezar el mes»): cuánto se puede ahorrar y el plan,
+// lo que viene por persona, los saldos y, plegados, el mes que termina y lo pendiente.
+// Lo que se ajusta o resuelve se guarda al momento; solo el botón «Empezar el mes» cierra el periodo y aprueba el plan
 import {
   el, clp, hoy, parseMonto, esMonto, campo, mostrarErrores, mostrarAviso, dejarAvisoPendiente, traducirError,
-  preguntar, confirmar,
+  confirmar,
 } from '../ui.js';
 import { cargarDatos, aplicarCambios } from '../db.js';
 import { cifrasPeriodo, periodoActual, saldoCuenta, faltaPlanificado, posicionCuenta } from '../calc.js';
-import { inverso, quitarPorVenir } from '../porvenir.js';
+import { inverso } from '../porvenir.js';
 import {
   resumenPeriodo, formaDelPlan, revisarPlanNuevo, planPrevisto, anotadosHasta, cambiosAlCerrar,
-  ingresosSinLlegar, cambiarFechaEsperada, loPendiente, mesesCerrados, totalesDelPeriodo, cambiosAlReabrir,
+  loPendiente, mesesCerrados, totalesDelPeriodo, cambiosAlReabrir,
+  puedeAhorrar, loQueViene,
 } from '../cierre-plan.js';
 import { inputMiles, conPuntos, abrirFormulario, fechaCorta } from './primer-uso.js';
 import { formAhorro } from './mi-plata.js';
@@ -18,24 +20,21 @@ import { filtrarPorCuenta } from './movimientos.js';
 import { mostrarSeccion } from './pendientes.js';
 import { nombreDeMesCerrado } from '../componentes/antes-de-guardar.js';
 
-const TITULOS = ['Comparar saldos', 'Resolver', 'Resumen y plan', 'Confirmar'];
-
 // El cierre a medias. Se mantiene mientras navegas y, el mismo día, también si recargas o cierras la app
 // (queda en el almacenamiento del navegador). Al día siguiente parte de nuevo: los saldos escritos ya no sirven
 const CLAVE_CIERRE = 'sprout_cierre_en_curso';
 const nuevoCierre = (periodoId) => ({
-  periodoId, paso: 1,
+  periodoId,
   reales: {}, // cuenta → saldo real, como se escribió
   f: { cierre: null, presupuesto: null, meta: null }, // null: sin tocar, va la propuesta
-  abiertos: {}, mantenidos: new Set(), coincide: false,
+  abiertos: {}, coincide: false,
 });
 
 function leerCierre() {
   try {
     const guardado = JSON.parse(localStorage.getItem(CLAVE_CIERRE));
     if (guardado?.dia !== hoy() || !guardado.cierre) return null;
-    return { ...nuevoCierre(guardado.cierre.periodoId), ...guardado.cierre, mantenidos: new Set(guardado.cierre.mantenidos),
-      coincide: false };
+    return { ...nuevoCierre(guardado.cierre.periodoId), ...guardado.cierre, coincide: false };
   } catch {
     return null;
   }
@@ -46,7 +45,7 @@ let enCurso = leerCierre();
 function guardarCierre() {
   try {
     if (enCurso) {
-      localStorage.setItem(CLAVE_CIERRE, JSON.stringify({ dia: hoy(), cierre: { ...enCurso, mantenidos: [...enCurso.mantenidos] } }));
+      localStorage.setItem(CLAVE_CIERRE, JSON.stringify({ dia: hoy(), cierre: enCurso }));
     } else {
       localStorage.removeItem(CLAVE_CIERRE);
     }
@@ -60,8 +59,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') guardarCierre();
 });
 
-// El paso en que quedó (null si no hay un cierre empezado)
-export const cierreEnCurso = () => enCurso?.paso ?? null;
+export const cierreEnCurso = () => enCurso !== null;
 
 const linea = (texto, monto, clase) => el('p', { class: clase ? `linea-plan ${clase}` : 'linea-plan' },
   el('span', {}, texto), monto !== undefined && el('span', { class: 'monto-linea' }, monto));
@@ -77,8 +75,7 @@ function cuentasVisibles(d) {
     .sort((a, b) => posicion(a) - posicion(b));
 }
 
-// sub: lo que viene después de #/cierre. 'ingresos' es la pantalla de los ingresos sin llegar, parte del
-// paso 2; 'mes' (con el id del periodo) es un mes cerrado
+// sub: lo que viene después de #/cierre. 'mes' (con el id del periodo) es un mes cerrado
 export async function renderCierrePlan(c, [sub, id] = []) {
   let d = await cargarDatos();
   // Si el periodo vigente ya es otro (por ejemplo, se restauró un respaldo), lo que había a medias no sirve
@@ -86,9 +83,8 @@ export async function renderCierrePlan(c, [sub, id] = []) {
     enCurso = null;
     guardarCierre();
   }
-  // Fuera del paso 2 (o tras recargar la app), la de los ingresos vuelve a la del cierre
   const hayMes = () => sub === 'mes' && mesesCerrados(d).some((p) => p.id === id);
-  if (sub && !hayMes() && !(sub === 'ingresos' && enCurso?.paso === 2)) {
+  if (sub && !hayMes()) {
     location.replace('#/cierre');
     return;
   }
@@ -101,17 +97,10 @@ export async function renderCierrePlan(c, [sub, id] = []) {
 
   // foco: selector de lo que se tocó, para no perder el lugar al redibujar
   function dibujar(foco) {
-    const pantalla = sub === 'mes' ? pantallaMes() : !enCurso ? entrada() : sub ? pantallaIngresos() : pantallaPaso();
+    const pantalla = sub === 'mes' ? pantallaMes() : !enCurso ? entrada() : pantallaEmpezar();
     c.replaceChildren(...pantalla.flat().filter(Boolean));
     if (foco) c.querySelector(foco)?.focus({ preventScroll: true });
   }
-
-  const irA = (paso) => {
-    enCurso.paso = paso;
-    enCurso.coincide = false;
-    dibujar();
-    window.scrollTo(0, 0);
-  };
 
   const botones = (...hijos) => el('div', { class: 'botones-hoja' }, ...hijos);
   const boton = (texto, alTocar, extra = {}) =>
@@ -146,7 +135,8 @@ export async function renderCierrePlan(c, [sub, id] = []) {
           `${faltan === 1 ? 'Falta 1 día' : `Faltan ${faltan} días`} para el cierre estimado. ¿Cerrar igual?`, 'Cerrar igual')) return;
         enCurso = nuevoCierre(periodoActual(d).id);
         guardarCierre();
-        irA(1);
+        dibujar();
+        window.scrollTo(0, 0);
       }, { class: 'boton ancho' }),
       cerrados.length > 0 && el('div', { class: 'meses-cerrados' }, tarjeta(
         titulo('Meses cerrados'),
@@ -217,21 +207,6 @@ export async function renderCierrePlan(c, [sub, id] = []) {
     ].flat();
   }
 
-  function pantallaPaso() {
-    const pasos = [pasoSaldos, pasoResolver, pasoPlan, pasoConfirmar];
-    return [
-      el('p', { class: 'etiqueta' }, `Paso ${enCurso.paso} de 4`),
-      el('h1', { class: 'titulo-plata' }, TITULOS[enCurso.paso - 1]),
-      ...pasos[enCurso.paso - 1](),
-      el('div', { class: 'salir-cierre' }, el('button', { type: 'button', class: 'enlace', onclick: () => {
-        enCurso = null;
-        guardarCierre();
-        dibujar();
-        mostrarAviso('Saliste del cierre. Lo que ajustaste o resolviste queda guardado.');
-      } }, 'Salir del cierre')),
-    ];
-  }
-
   // ---------- Guardar con «Deshacer» ----------
 
   async function guardar(cambios, texto) {
@@ -276,9 +251,13 @@ export async function renderCierrePlan(c, [sub, id] = []) {
     });
   }
 
-  // Con un monto mal escrito no se avanza. Uno en blanco no se compara: antes de seguir se pregunta,
-  // mostrando lo que dice la app
-  function continuarDesdeSaldos() {
+  // Las cuentas cuyo saldo real escrito no es el de la app
+  const diferencias = () => cuentasVisibles(d).map((c) => ({ cuenta: c, enLaApp: saldoCuenta(d, c.id),
+    real: parseMonto(enCurso.reales[c.id]) })).filter((x) => x.real !== null && x.real !== x.enLaApp);
+
+  // El «Sí» de «¿Coinciden?». Con un monto mal escrito o una diferencia sin resolver no se confirma:
+  // o se ajusta, o se vuelve a revisar los movimientos
+  function confirmarSaldos() {
     // parseMonto da null si está en blanco y NaN si no es un entero
     const malEscrita = cuentasVisibles(d).find((c) => {
       const real = parseMonto(enCurso.reales[c.id]);
@@ -286,206 +265,213 @@ export async function renderCierrePlan(c, [sub, id] = []) {
     });
     if (malEscrita) {
       // El mensaje ya está bajo el campo: se lleva ahí la vista y el cursor
-      const campoMalo = document.querySelector(`#app input[aria-label="Saldo real de ${malEscrita.nombre}"]`);
+      enCurso.abiertos.ajustar = true;
+      dibujar();
+      const campoMalo = c.querySelector(`input[aria-label="Saldo real de ${malEscrita.nombre}"]`);
       campoMalo.focus({ preventScroll: true });
       campoMalo.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
-    // Con una diferencia sin resolver no se avanza: o se ajusta, o se vuelve a revisar los movimientos
-    const diferencias = cuentasVisibles(d).map((c) => ({ cuenta: c, enLaApp: saldoCuenta(d, c.id),
-      real: parseMonto(enCurso.reales[c.id]) })).filter((x) => x.real !== null && x.real !== x.enLaApp);
-    if (diferencias.length > 0) {
+    const sinResolver = diferencias();
+    if (sinResolver.length > 0) {
       abrirFormulario({
         titulo: 'No cuadra',
         aceptar: 'Ajustar diferencias',
         cuerpo: () => [
-          ...diferencias.map((x) => linea(x.cuenta.nombre, conSigno(x.real - x.enLaApp), 'aviso-negativo')),
+          ...sinResolver.map((x) => linea(x.cuenta.nombre, conSigno(x.real - x.enLaApp), 'aviso-negativo')),
           nota('Lo que escribiste no coincide con lo que dice la app. Revisa los movimientos, o ajusta si ya lo hiciste.'),
-          nota('El ajuste deja el saldo de la app igual al real. No cuenta como gasto ni ingreso, pero sí cambia lo disponible y lo libre. Después de ajustar, vuelves a Continuar.'),
+          nota('El ajuste deja el saldo de la app igual al real. No cuenta como gasto ni ingreso, pero sí cambia lo disponible y lo libre. Después de ajustar, confirma con «Sí».'),
         ],
         revisar: () => [],
-        guardar: () => guardar({ guardar: diferencias.map((x) => ({ store: 'movimientos', obj: {
+        guardar: () => guardar({ guardar: sinResolver.map((x) => ({ store: 'movimientos', obj: {
           id: crypto.randomUUID(), fecha: hoy(), tipo: 'ajuste', monto: x.real - x.enLaApp,
           cuenta_id: x.cuenta.id, nota: 'Cuadre',
-        } })) }, diferencias.length === 1 ? `Ajuste guardado en ${diferencias[0].cuenta.nombre}` : 'Ajustes guardados'),
+        } })) }, sinResolver.length === 1 ? `Ajuste guardado en ${sinResolver[0].cuenta.nombre}` : 'Ajustes guardados'),
       });
       return;
     }
-    const enBlanco = cuentasVisibles(d).filter((c) => parseMonto(enCurso.reales[c.id]) === null);
-    if (enBlanco.length === 0) {
-      irA(2);
-      return;
-    }
-    abrirFormulario({
-      titulo: '¿Coinciden con tus saldos reales?',
-      aceptar: 'Sí, coinciden',
-      cuerpo: () => [
-        nota('Dejaste en blanco:'),
-        ...enBlanco.map((c) => linea(c.nombre, clp(saldoCuenta(d, c.id)))),
-      ],
-      revisar: () => [],
-      guardar: () => irA(2),
-    });
+    enCurso.coincide = true;
+    dibujar('[data-coincide]');
   }
 
-  function pasoSaldos() {
-    const bloque = (cuenta) => {
-      const enLaApp = saldoCuenta(d, cuenta.id);
-      const resultado = el('div', { 'aria-live': 'polite' });
-      const comparar = () => {
-        const real = parseMonto(enCurso.reales[cuenta.id]);
-        let contenido = [];
-        if (real !== null && !esMonto(real, -Infinity)) {
-          contenido = [el('p', { class: 'aviso-negativo' }, 'Revisa el monto: va en pesos, sin decimales.')];
-        } else if (real === enLaApp) {
-          contenido = [el('p', { class: 'coincide' }, '✓ Coincide')];
-        } else if (real !== null) {
-          contenido = [
-            linea('Diferencia', conSigno(real - enLaApp), 'aviso-negativo'),
-            el('a', { href: '#/movimientos', class: 'fila-seccion',
-              onclick: () => filtrarPorCuenta(cuenta.id) },
-            el('span', {}, 'Revisar movimientos'), chevron()),
-            el('button', { type: 'button', class: 'fila-seccion', onclick: () => ajustar(cuenta, enLaApp, real) },
-              el('span', {}, 'Ajustar diferencia'), chevron()),
-          ];
-        }
-        resultado.replaceChildren(...contenido);
-      };
-      const entradaReal = inputMiles(enCurso.reales, cuenta.id, comparar);
-      entradaReal.setAttribute('aria-label', `Saldo real de ${cuenta.nombre}`);
-      comparar();
-      return tarjeta(
-        titulo(cuenta.nombre),
-        linea('En la app', clp(enLaApp)),
-        el('label', { class: 'fila-saldo' }, el('span', {}, 'Real'), entradaReal),
-        resultado);
-    };
-    return [
-      ...cuentasVisibles(d).map(bloque),
-      botones(el('span', {}), principal('Continuar', continuarDesdeSaldos)),
-    ];
-  }
-
-  // ---------- Paso 2 ----------
-
-  async function borrar(p) {
-    let alcance = {};
-    if (p.cada_mes) {
-      const valor = await preguntar('Se repite cada mes. ¿Qué borras?', [
-        { valor: 'esta', texto: 'Solo esta vez' },
-        { valor: 'todas', texto: 'Esta y las siguientes' },
-      ]);
-      if (!valor) return;
-      alcance = { soloEstaVez: valor === 'esta' };
-    }
-    await guardar(quitarPorVenir(p, alcance), `Quitado: ${p.nombre}`);
-  }
-
-  function mantener(p) {
-    const f = { vence: p.vence ?? '' };
-    const cambia = () => f.vence !== (p.vence ?? '');
-    abrirFormulario({
-      titulo: `Mantener «${p.nombre}»`,
-      aceptar: 'Mantener',
-      cuerpo: () => {
-        const cambiar = (e) => { f.vence = e.target.value; };
-        return [
-          campo('Fecha en que lo esperas (opcional)',
-            el('input', { type: 'date', value: f.vence, oninput: cambiar, onchange: cambiar })),
-          nota(p.cada_mes ? 'Si cambias o borras la fecha, vale solo para esta vez: la repetición sigue.'
-            : 'Puedes dejarla, cambiarla o borrarla.'),
+  // Para comparar cuenta por cuenta, con lo que dice el banco
+  function compararCuenta(cuenta) {
+    const enLaApp = saldoCuenta(d, cuenta.id);
+    const resultado = el('div', { 'aria-live': 'polite' });
+    const comparar = () => {
+      const real = parseMonto(enCurso.reales[cuenta.id]);
+      let contenido = [];
+      if (real !== null && !esMonto(real, -Infinity)) {
+        contenido = [el('p', { class: 'aviso-negativo' }, 'Revisa el monto: va en pesos, sin decimales.')];
+      } else if (real === enLaApp) {
+        contenido = [el('p', { class: 'coincide' }, '✓ Coincide')];
+      } else if (real !== null) {
+        contenido = [
+          linea('Diferencia', conSigno(real - enLaApp), 'aviso-negativo'),
+          el('a', { href: '#/movimientos', class: 'fila-seccion',
+            onclick: () => filtrarPorCuenta(cuenta.id) },
+          el('span', {}, 'Revisar movimientos'), chevron()),
+          el('button', { type: 'button', class: 'fila-seccion', onclick: () => ajustar(cuenta, enLaApp, real) },
+            el('span', {}, 'Ajustar diferencia'), chevron()),
         ];
-      },
-      revisar: () => (cambia() && f.vence && f.vence < hoy() ? ['La fecha nueva no puede ser anterior a hoy.'] : []),
-      guardar: () => {
-        enCurso.mantenidos.add(p.id);
-        if (cambia()) guardar(cambiarFechaEsperada(d, p, f.vence), `Fecha cambiada: ${p.nombre}`);
-        else dibujar();
-      },
-    });
+      }
+      resultado.replaceChildren(...contenido);
+    };
+    const escribir = () => {
+      // Lo que se cambia después del «Sí» se confirma de nuevo
+      if (enCurso.coincide) {
+        enCurso.coincide = false;
+        marcarCoincide();
+      }
+      comparar();
+    };
+    const entradaReal = inputMiles(enCurso.reales, cuenta.id, escribir);
+    entradaReal.setAttribute('aria-label', `Saldo real de ${cuenta.nombre}`);
+    comparar();
+    return el('div', { class: 'comparar-cuenta' },
+      el('h3', {}, cuenta.nombre),
+      linea('En la app', clp(enLaApp)),
+      el('label', { class: 'fila-saldo' }, el('span', {}, 'Real'), entradaReal),
+      resultado);
   }
 
-  // Todas las filas del paso 2 llevan a otra pantalla
+  // El «Sí» y el botón final, sin redibujar (para no cerrar el teclado mientras se escribe)
+  function marcarCoincide() {
+    const si = c.querySelector('[data-coincide]');
+    si.textContent = enCurso.coincide ? '✓ Sí' : 'Sí';
+    si.setAttribute('aria-pressed', String(enCurso.coincide));
+    c.querySelector('[data-empezar]').disabled = !enCurso.coincide;
+    c.querySelector('[data-falta-confirmar]').hidden = enCurso.coincide;
+  }
+
+  function tarjetaCuentas() {
+    const cuentas = cuentasVisibles(d);
+    const total = cuentas.reduce((s, x) => s + saldoCuenta(d, x.id), 0);
+    return tarjeta(
+      plegable('saldos', `Cuentas · ${clp(total)}`, () => el('div', { class: 'detalle-cuenta' },
+        cuentas.map((x) => linea(x.nombre, clp(saldoCuenta(d, x.id))))), 'fila-seccion'),
+      el('p', {}, '¿Coinciden con tus saldos reales?'),
+      botones(
+        boton('Ajustar', () => {
+          enCurso.abiertos.ajustar = !enCurso.abiertos.ajustar;
+          dibujar('[data-ajustar]');
+        }, { 'data-ajustar': '', 'aria-expanded': String(Boolean(enCurso.abiertos.ajustar)) }),
+        boton(enCurso.coincide ? '✓ Sí' : 'Sí', confirmarSaldos,
+          { 'data-coincide': '', 'aria-pressed': String(enCurso.coincide) })),
+      enCurso.abiertos.ajustar && cuentas.map(compararCuenta));
+  }
+
+  // Una fila que lleva a otra pantalla
   const fila = (href, texto, alTocar = () => {}) => el('a', { href, class: 'fila-seccion', onclick: alTocar },
     el('span', {}, texto), chevron());
 
-  function pasoResolver() {
-    const hoyF = hoy();
-    const pendiente = loPendiente(d, hoyF);
-    const sinLlegar = ingresosSinLlegar(d, hoyF);
-    // Los ingresos se cuentan solo en «Ingresos sin llegar»
-    const porPagar = pendiente.porVenir.filter((p) => p.tipo === 'gasto');
-    // Lo mismo que cuenta la sección en Pendientes
-    const porHacer = pendiente.porHacer.length + pendiente.notas.length +
-      (cifrasPeriodo(d, hoyF).porApartar > 0 ? 1 : 0);
-    const aPendientes = (seccion, texto) => fila('#/pendientes', texto, () => mostrarSeccion(seccion));
-    return [
-      tarjeta(
-        fila('#/clases', 'Revisar clases'),
-        aPendientes('personas', `Con personas (${pendiente.personas.length})`),
-        aPendientes('porVenir', `Por pagar (${porPagar.length})`),
-        aPendientes('porHacer', `Por hacer (${porHacer})`),
-        fila('#/cierre/ingresos', `Ingresos sin llegar (${sinLlegar.length})`)),
-      botones(boton('Atrás', () => irA(1)), principal('Continuar', () => irA(3))),
-    ];
-  }
-
-  function pantallaIngresos() {
-    const hoyF = hoy();
-    const sinLlegar = ingresosSinLlegar(d, hoyF);
-    const ingreso = (p) => {
-      const fecha = !p.vence ? 'Sin fecha'
-        : `${p.vence < hoyF ? 'Atrasado · ' : ''}${fechaCorta(p.vence, hoyF)}`;
-      return el('li', { class: 'ingreso-sin-llegar' },
-        linea(p.nombre, clp(faltaPlanificado(d, p))),
-        nota([fecha, p.cada_mes && 'Cada mes', enCurso.mantenidos.has(p.id) && 'Se mantiene ✓']
-          .filter(Boolean).join(' · ')),
-        botones(
-          boton('Borrar', () => borrar(p), { 'aria-label': `Borrar ${p.nombre}` }),
-          boton('Mantener', () => mantener(p), { 'aria-label': `Mantener ${p.nombre}` })));
-    };
-    return [
-      el('a', { href: '#/cierre', class: 'volver' }, '‹ Resolver'),
-      el('h1', { class: 'titulo-plata' }, 'Ingresos sin llegar'),
-      el('section', { class: 'tarjeta bloque-plata lista-ingresos' }, ...(sinLlegar.length === 0
-        ? [nota('Ninguno.')]
-        : [nota('Revisa cada uno: si ya llegó, regístralo desde Pendientes, en «Por venir».'),
-          el('ul', { class: 'lista-pendientes' }, sinLlegar.map(ingreso))])),
-    ];
-  }
-
-  // ---------- Paso 3 ----------
+  // ---------- Empezar el mes ----------
 
   function filas(lista) {
     return lista.length === 0 ? nota('Nada.')
       : el('div', { class: 'detalle-cuenta' }, lista.map((x) => linea(x.nombre, clp(x.monto))));
   }
 
+  // Una cosa por venir: lleva a marcarla, y desde ahí se edita o se quita
+  function filaQueViene(p, tipo, hoyF) {
+    const fecha = !p.vence ? 'Sin fecha' : `${p.vence < hoyF ? 'Atrasado · ' : ''}${fechaCorta(p.vence, hoyF)}`;
+    return el('li', {}, el('a', { href: `#/registrar/resolver/${p.id}`, class: 'fila-pendiente-nueva' },
+      el('span', { class: 'texto-opcion' }, el('span', {}, p.nombre),
+        el('span', { class: 'suave' }, [tipo, fecha, p.repetido && 'Varios meses'].filter(Boolean).join(' · '))),
+      el('span', { class: 'monto-linea' }, clp(p.monto)),
+      chevron()));
+  }
+
+  // Un grupo (lo tuyo o una persona): cerrado dice solo cuánto
+  function grupo(clave, nombre, resumen, contenido) {
+    const abierta = Boolean(enCurso.abiertos[clave]);
+    return [
+      el('button', { type: 'button', class: 'fila-plegable fila-viene', 'data-plegable': clave,
+        'aria-expanded': String(abierta), onclick: () => {
+          enCurso.abiertos[clave] = !abierta;
+          dibujar(`[data-plegable="${clave}"]`);
+        } },
+      el('span', {}, nombre),
+      el('span', { class: 'resumen-viene' }, resumen.map(([texto, monto]) => el('span', {},
+        el('span', { class: 'suave' }, `${texto} `), el('span', { class: 'monto-linea' }, clp(monto))))),
+      chevron(abierta)),
+      abierta && contenido(),
+    ];
+  }
+
+  function queViene(hoyF, hasta) {
+    const viene = loQueViene(d, hoyF, hasta);
+    const total = (xs) => xs.reduce((s, x) => s + x.monto, 0);
+    const lista = (porPagar, porRecibir, antes) => el('ul', { class: 'lista-pendientes' }, ...[
+      antes,
+      ...porPagar.map((p) => filaQueViene(p, 'Por pagar', hoyF)),
+      ...porRecibir.map((p) => filaQueViene(p, 'Por recibir', hoyF)),
+    ].filter(Boolean));
+
+    const { porPagar, porRecibir } = viene.mio;
+    const mio = (porPagar.length > 0 || porRecibir.length > 0) && grupo('viene-mio', 'Mío', [
+      porPagar.length > 0 && ['por pagar', total(porPagar)],
+      porRecibir.length > 0 && ['por recibir', total(porRecibir)],
+    ].filter(Boolean), () => lista(porPagar, porRecibir));
+
+    const personas = viene.personas.map((p) => {
+      const soloRecibir = p.saldo === 0 && p.porPagar.length === 0;
+      const resumen = p.total < 0 ? ['le debo', -p.total]
+        : p.total === 0 ? ['a mano', 0] : [soloRecibir ? 'por recibir' : 'para pedirle', p.total];
+      const saldo = p.saldo !== 0 && el('li', {}, el('a', { href: `#/personas/${p.id}`, class: 'fila-pendiente-nueva' },
+        el('span', { class: 'texto-opcion' }, el('span', {}, p.saldo > 0 ? 'Ya te debe' : 'A su favor')),
+        el('span', { class: 'monto-linea' }, clp(Math.abs(p.saldo))),
+        chevron()));
+      return grupo(`viene-${p.id}`, p.nombre, [resumen], () => lista(p.porPagar, p.porRecibir, saldo));
+    });
+
+    return [
+      !mio && personas.length === 0 && nota('Nada anotado hasta el próximo cierre.'),
+      mio,
+      personas,
+    ].flat(2).filter(Boolean);
+  }
+
+  // El mes que termina, plegado
   function mesPasado(hoyF) {
     const r = resumenPeriodo(d, hoyF);
     const x = cifrasPeriodo(d, hoyF);
-    return tarjeta(
-      titulo('Mes pasado'),
-      lineasDeTotales(totalesDelPeriodo(d, x.periodo, r, hoyF)),
+    const totales = totalesDelPeriodo(d, x.periodo, r, hoyF);
+    return tarjeta(plegable('resumen', 'Cómo te fue', () => el('div', {},
+      nota(`Desde el ${fechaCorta(x.periodo.fecha, hoyF)} hasta hoy`),
+      linea('Total gastado', clp(totales.gastado)),
+      linea('Ingresos', clp(totales.ingresos)),
       linea('Ahorro del mes', `${clp(r.ahorro_mes)} de ${clp(x.meta)}`),
-      x.porApartar > 0 && el('div', { class: 'aviso-apartar', role: 'status' },
-        el('p', {}, `Te falta apartar ${clp(x.porApartar)}. Si cierras sin hacerlo, esa plata deja de estar reservada.`),
-        botones(el('span', {}), boton('Apartar', () => formAhorro(d, hoy(), { retirar: false }, recargar)))),
       linea('Ahorro acumulado', clp(r.ahorro_acumulado)),
       lineasDeAjustes(r),
-      plegable('resumen', 'Ver resto del resumen', () => el('div', {},
-        nota(`Desde el ${fechaCorta(x.periodo.fecha, hoyF)} hasta hoy`),
-        gastosDelResumen(r, x.presupuesto).filter(Boolean))),
-    );
+      gastosDelResumen(r, x.presupuesto).filter(Boolean)), 'fila-seccion'));
   }
 
-  function mesNuevo(hoyF) {
+  // Lo que no es plata por venir: clases, traspasos, trámites y notas
+  function quedoPendiente(hoyF) {
+    const pendiente = loPendiente(d, hoyF);
+    const cuantos = pendiente.porHacer.length + pendiente.notas.length;
+    return tarjeta(plegable('quedan', `Quedó pendiente (${cuantos})`, () => el('div', {},
+      cuantos === 0 ? nota('Nada por hacer.') : el('div', { class: 'detalle-cuenta' }, [
+        ...pendiente.porHacer.map((p) => linea(p.nombre, p.tipo === 'traspaso' ? clp(faltaPlanificado(d, p)) : undefined)),
+        ...pendiente.notas.map((m) => linea(m.pendiente)),
+      ]),
+      fila('#/pendientes', 'Ir a Por hacer', () => mostrarSeccion('porHacer')),
+      fila('#/clases', 'Revisar clases'),
+      nota('Se puede empezar igual: sigue pendiente en el mes nuevo.')), 'fila-seccion'));
+  }
+
+  function pantallaEmpezar() {
+    const hoyF = hoy();
+    const x = cifrasPeriodo(d, hoyF);
     const anterior = resumenPeriodo(d, hoyF);
     const inicial = formaDelPlan(d, enCurso.f, hoyF);
     const escrito = { presupuesto: conPuntos(inicial.presupuesto), meta: conPuntos(inicial.meta) };
+    const zonaAhorro = el('div', { class: 'puede-ahorrar', 'aria-live': 'polite' });
     const notaPresupuesto = el('div', { class: 'bajo-campo' });
     const zonaSugerencia = el('div', {});
-    const zonaLibres = el('div', { class: 'vista-previa', 'aria-live': 'polite' });
+    const zonaViene = el('div', {});
+    const zonaAlAprobar = el('div', { 'aria-live': 'polite' });
     const errores = el('div', { class: 'errores', role: 'alert' });
     let campoMeta;
 
@@ -500,6 +486,18 @@ export async function renderCierrePlan(c, [sub, id] = []) {
       const previsto = planPrevisto(d, forma, hoyF);
       const incluye = forma.cierre > hoyF
         ? anotadosHasta(d, forma.cierre).filter((p) => p.enPresupuesto).reduce((s, p) => s + p.monto, 0) : 0;
+
+      const puede = previsto ? puedeAhorrar(previsto) : null;
+      zonaAhorro.replaceChildren(...[
+        el('p', { class: 'etiqueta' }, 'Puedes ahorrar hasta'),
+        el('p', { class: 'cifra-ahorrar' }, previsto ? clp(Math.max(puede, 0)) : '—'),
+        previsto && puede < 0 && el('p', { class: 'aviso-negativo' },
+          `Con este presupuesto faltan ${clp(-puede)}, aun contando lo que llega.`),
+        linea('Libre estimado', previsto
+          ? el('span', { class: claseLibre(previsto.libreEstimado) }, clp(previsto.libreEstimado)) : '—'),
+        nota('Contando lo que falta llegar'),
+      ].filter(Boolean));
+
       notaPresupuesto.replaceChildren(...[
         nota(incluye > 0 ? `Sí o sí. Incluye ${clp(incluye)} anotado` : 'Lo que gastarás sí o sí'),
         nota(`Gastado del presupuesto este mes: ${clp(anterior.gasto_presupuesto)}`),
@@ -513,14 +511,15 @@ export async function renderCierrePlan(c, [sub, id] = []) {
             enCurso.f.meta = null; // vuelve a la propuesta, que es la sugerencia
             actualizar();
           } }, 'Usar'))]));
-      const cifra = (texto, clave) => linea(texto,
-        previsto ? el('span', { class: claseLibre(previsto[clave]) }, clp(previsto[clave])) : '—');
-      zonaLibres.replaceChildren(...[
-        cifra('Libre al aprobar', 'libre'),
+
+      // Lo que viene se cuenta hasta la fecha elegida; con una que no sirve, hasta la del plan de ahora
+      zonaViene.replaceChildren(...queViene(hoyF, forma.cierre > hoyF ? forma.cierre : x.horizonte));
+
+      zonaAlAprobar.replaceChildren(...[
+        linea('Libre al aprobar', previsto
+          ? el('span', { class: claseLibre(previsto.libre) }, clp(previsto.libre)) : '—'),
         previsto && previsto.libre < 0 && el('p', { class: 'aviso-negativo' },
           'Mientras sea negativo, lo que no cubra el presupuesto recibirá “no”.'),
-        cifra('Libre estimado', 'libreEstimado'),
-        nota('El estimado suma lo por recibir'),
       ].filter(Boolean));
     };
 
@@ -537,51 +536,57 @@ export async function renderCierrePlan(c, [sub, id] = []) {
     campoMeta = inputMiles(escrito, 'meta', alEscribir('meta'));
     actualizar();
 
-    const continuar = () => {
-      const forma = formaDelPlan(d, enCurso.f, hoy());
-      const fallas = revisarPlanNuevo(forma, hoy());
-      if (fallas.length > 0) {
-        mostrarErrores(errores, fallas);
-        return;
-      }
-      // Desde aquí el plan queda como se ve
-      enCurso.f = { cierre: forma.cierre, presupuesto: forma.presupuesto, meta: forma.meta };
-      irA(4);
-    };
+    const empezar = principal('Empezar el mes', () => cerrar(empezar, errores),
+      { class: 'boton ancho', 'data-empezar': '', disabled: !enCurso.coincide });
 
     return [
+      el('h1', { class: 'titulo-plata' }, 'Empezar el mes'),
       tarjeta(
-        titulo('Mes nuevo'),
-        campo('Próximo cierre', fecha),
-        campo('Presupuesto', campoPresupuesto),
-        notaPresupuesto,
+        zonaAhorro,
         campo('Ahorro del mes', campoMeta),
         el('div', { class: 'bajo-campo' }, nota(`Último ahorro neto: ${clp(anterior.ahorro_mes)}`)),
         zonaSugerencia,
-        zonaLibres),
+        campo('Presupuesto', campoPresupuesto),
+        notaPresupuesto,
+        campo('Próximo cierre', fecha)),
+      x.porApartar > 0 && el('div', { class: 'tarjeta aviso-apartar', role: 'status' },
+        el('p', {}, `Te falta apartar ${clp(x.porApartar)} del mes que termina. Si empiezas sin hacerlo, esa plata deja de estar reservada.`),
+        botones(el('span', {}), boton('Apartar', () => formAhorro(d, hoy(), { retirar: false }, recargar)))),
+      tarjeta(
+        titulo('Lo que viene'),
+        zonaViene,
+        el('a', { href: '#/registrar/porvenir', class: 'enlace enlace-agregar', 'aria-label': 'Agregar a Por venir' }, '+ Agregar')),
+      tarjetaCuentas(),
+      mesPasado(hoyF),
+      quedoPendiente(hoyF),
+      zonaAlAprobar,
       errores,
-      botones(boton('Atrás', () => irA(2)), principal('Continuar', continuar)),
+      el('p', { class: 'suave nota-seccion', 'data-falta-confirmar': '', hidden: enCurso.coincide },
+        'Para empezar, confirma los saldos con «Sí».'),
+      empezar,
+      el('div', { class: 'salir-cierre' }, el('button', { type: 'button', class: 'enlace', onclick: () => {
+        enCurso = null;
+        guardarCierre();
+        dibujar();
+        mostrarAviso('Saliste del cierre. Lo que ajustaste o resolviste queda guardado.');
+      } }, 'Salir del cierre')),
     ];
   }
 
-  function pasoPlan() {
-    const hoyF = hoy();
-    return [mesPasado(hoyF), ...mesNuevo(hoyF)];
-  }
+  // ---------- Cerrar ----------
 
-  // ---------- Paso 4 ----------
-
-  async function cerrar(control) {
+  async function cerrar(control, errores) {
     control.disabled = true;
     const hoyF = hoy();
     const datos = await cargarDatos();
-    // Si cambió el día, la fecha elegida puede haber dejado de servir
-    if (revisarPlanNuevo(enCurso.f, hoyF).length > 0) {
-      irA(3);
-      mostrarAviso('Revisa el próximo cierre: tiene que ser posterior a hoy.');
+    const forma = formaDelPlan(datos, enCurso.f, hoyF);
+    const fallas = revisarPlanNuevo(forma, hoyF);
+    if (fallas.length > 0) {
+      control.disabled = false;
+      mostrarErrores(errores, fallas);
       return;
     }
-    const { cambios, inverso: volver } = cambiosAlCerrar(datos, enCurso.f, hoyF);
+    const { cambios, inverso: volver } = cambiosAlCerrar(datos, forma, hoyF);
     try {
       await aplicarCambios(cambios);
     } catch (e) {
@@ -589,10 +594,11 @@ export async function renderCierrePlan(c, [sub, id] = []) {
       mostrarAviso(`No se guardó: ${traducirError(e.errores?.[0] ?? e.message)}`);
       return;
     }
-    const antes = enCurso;
+    // Si se deshace, vuelve la pantalla con el plan tal como se veía
+    const antes = { ...enCurso, f: { cierre: forma.cierre, presupuesto: forma.presupuesto, meta: forma.meta } };
     enCurso = null;
     guardarCierre();
-    dejarAvisoPendiente(`Mes cerrado. Próximo cierre: ${fechaCorta(antes.f.cierre, hoyF)}`, async () => {
+    dejarAvisoPendiente(`Mes cerrado. Próximo cierre: ${fechaCorta(forma.cierre, hoyF)}`, async () => {
       try {
         await aplicarCambios(volver, { deshacer: true });
       } catch (e) {
@@ -603,47 +609,6 @@ export async function renderCierrePlan(c, [sub, id] = []) {
       location.hash = '#/cierre';
     });
     location.hash = '#/plan';
-  }
-
-  function pasoConfirmar() {
-    const hoyF = hoy();
-    const pendiente = loPendiente(d, hoyF);
-    const cuantos = pendiente.porVenir.length + pendiente.personas.length + pendiente.porHacer.length +
-      pendiente.notas.length;
-    const detalle = () => {
-      if (cuantos === 0) return nota('Nada queda pendiente.');
-      const filasPendientes = [
-        ...pendiente.porVenir.map((p) => linea(`${p.tipo === 'gasto' ? 'Por pagar' : 'Por recibir'} · ${p.nombre}`,
-          clp(faltaPlanificado(d, p)))),
-        ...pendiente.personas.map((p) => linea(`${p.saldo > 0 ? 'Me debe' : 'Le debo'} · ${p.nombre}`,
-          clp(Math.abs(p.saldo)))),
-        ...pendiente.porHacer.map((p) => linea(`Por hacer · ${p.nombre}`,
-          p.tipo === 'traspaso' ? clp(faltaPlanificado(d, p)) : undefined)),
-        ...pendiente.notas.map((m) => linea(`Por hacer · ${m.pendiente}`)),
-      ];
-      return el('div', {}, el('div', { class: 'detalle-cuenta' }, filasPendientes),
-        nota('Se puede cerrar igual: siguen pendientes en el mes nuevo.'));
-    };
-
-    const cerrarMes = principal('Cerrar mes', () => cerrar(cerrarMes), { disabled: !enCurso.coincide });
-    return [
-      tarjeta(plegable('quedan', `Queda pendiente (${cuantos})`, detalle, 'fila-seccion')),
-      tarjeta(
-        titulo('Saldos en la app'),
-        cuentasVisibles(d).map((x) => linea(x.nombre, clp(saldoCuenta(d, x.id)))),
-        el('p', {}, '¿Siguen coincidiendo?'),
-        !enCurso.coincide && nota('Para poder cerrar, confirma con «Sí» que siguen coincidiendo.'),
-        botones(
-          boton('Revisar', () => {
-            enCurso.reales = {}; // se escriben de nuevo: pudo moverse plata desde la primera comparación
-            irA(1);
-          }),
-          boton(enCurso.coincide ? '✓ Sí' : 'Sí', () => {
-            enCurso.coincide = true;
-            dibujar('[data-coincide]');
-          }, { 'data-coincide': '', 'aria-pressed': String(enCurso.coincide) }))),
-      botones(boton('Atrás', () => irA(3)), cerrarMes),
-    ];
   }
 
   dibujar();
