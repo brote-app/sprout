@@ -4583,3 +4583,17 @@ dialog .segmentado {
 .linea-gasto .boton-reparto.con-error {
   border-color: var(--color-negativo);
 }
+
+/* En iPhone un botón sin color propio sale azul: toma el del texto que lo rodea.
+   Con :where no le gana a ningún botón que ya tenga color */
+:where(button) {
+  color: inherit;
+}
+
+/* Inicio: pendientes y, debajo, lo atrasado, sin pasar bajo el botón + */
+.accesos-inicio a.enlace-pendientes {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  line-height: 1.35;
+}

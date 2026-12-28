@@ -378,8 +378,10 @@ export async function renderInicioPlan(c) {
     zonaBajo.replaceChildren(...[
       // En Inicio, de las clases solo va un acceso discreto: se anotan adentro
       el('div', { class: 'accesos-inicio' },
-        cuantos === null ? el('span', {}) : el('a', { href: '#/pendientes', class: 'enlace' }, textoPendientes(cuantos),
-          atrasados > 0 && ['\u00a0·\u00a0', el('span', { class: 'negativo' }, textoAtrasados(atrasados))], '\u00a0›'),
+        // Lo atrasado va en una segunda línea: así el texto no llega al centro, donde sobresale el botón +
+        cuantos === null ? el('span', {}) : el('a', { href: '#/pendientes', class: 'enlace enlace-pendientes' },
+          el('span', {}, textoPendientes(cuantos), '\u00a0›'),
+          atrasados > 0 && el('span', { class: 'negativo' }, textoAtrasados(atrasados))),
         el('a', { href: '#/clases', class: 'enlace' }, 'Clases ›')),
       bloqueCumpleanos(cumpleanosDeInicio(d, hoyF)),
       cierre && bloqueCierre(avisoDeCierre(cierre, hoyF)),
