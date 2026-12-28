@@ -11,7 +11,7 @@ import { formPorHacer, preguntarAlcance } from './pendientes.js';
 import { fechaCorta, inputMiles } from './primer-uso.js';
 import { fechaPartida, errorFechaMovimiento, DESDE_LA_PARTIDA } from '../clases.js';
 import { revisarAntesDeGuardar, avisoDeCompensacion, conCambios } from '../libro.js';
-import { deudaDe, posiblesDe, proponer, repartir, cambiosDeDeposito } from '../deposito.js';
+import { DEUDA, deudaDe, posiblesDe, proponer, repartir, cambiosDeDeposito, paraPedirle } from '../deposito.js';
 import { YO, calcularPartes, repartoDesdeMovimiento, efectoReparto } from '../reparto.js';
 import { conEstados, marcarHecho } from '../planificados.js';
 import { NOMBRE_TIPO_GASTO, MAS_USADAS, masUsadas, selectorCategoria as selectorCategoriaUI } from '../componentes/categorias.js';
@@ -360,7 +360,7 @@ function resumenReparto() {
 const fila = (etiqueta, control) => el('label', { class: 'fila-gasto' },
   el('span', { class: 'etiqueta' }, etiqueta), control);
 
-// «Pagó» y, solo si pagué yo, «Cuenta»
+// «Pagó»; la cuenta va en la línea de abajo, junto a la fecha y «Para»
 function filasPago(redibujar) {
   const opcionesPagador = [[YO, 'Yo'], ...opcionesPersonas(), [NUEVA, '+ Persona nueva…']];
   return [
@@ -374,9 +374,36 @@ function filasPago(redibujar) {
         // Solo se actualiza el resumen: así el primer toque en otro botón no se pierde
         oninput: (e) => { f.nombrePagador = e.target.value; actualizarReparto(redibujar); },
       }))),
-    f.pagador === YO && marcable('cuenta', fila('Cuenta', selector(f, 'cuentaGasto', opcionesDeCuenta('cuentaGasto'),
-      () => { f.cuentaElegida = true; }))),
   ];
+}
+
+// La fecha como una sola lista. Con «Otra fecha», el calendario aparece bajo la línea
+function fechaEnLinea(redibujar) {
+  const hoyFecha = fechaDeHoy();
+  const ayer = diaAnterior(hoyFecha);
+  const actual = f.verFecha || (f.fecha !== hoyFecha && f.fecha !== ayer) ? 'otra' : f.fecha === hoyFecha ? 'hoy' : 'ayer';
+  const opciones = [['hoy', 'Hoy'], ayer >= fechaMinima() && ['ayer', 'Ayer'], ['otra', 'Otra…']].filter(Boolean);
+  const lista = el('select', { 'aria-label': 'Fecha', onchange: (e) => {
+    f.verFecha = e.target.value === 'otra';
+    if (e.target.value === 'hoy') f.fecha = hoyFecha;
+    if (e.target.value === 'ayer') f.fecha = ayer;
+    redibujar();
+  } }, opciones.map(([valor, texto]) => el('option', { value: valor, selected: valor === actual }, texto)));
+  return el('div', { class: 'en-linea en-linea-fecha', 'data-campo': 'fecha' }, lista,
+    actual === 'otra' && el('input', {
+      type: 'date', value: f.fecha, min: fechaMinima(), ...(fechaTope() && { max: fechaTope() }), 'aria-label': 'Otra fecha',
+      onchange: (e) => { f.fecha = e.target.value; redibujar(); },
+    }));
+}
+
+function lineaDeGasto(redibujar) {
+  let cuenta = null;
+  if (f.pagador === YO) {
+    const lista = selector(f, 'cuentaGasto', opcionesDeCuenta('cuentaGasto'), () => { f.cuentaElegida = true; });
+    lista.setAttribute('aria-label', 'Cuenta');
+    cuenta = el('div', { class: 'en-linea en-linea-cuenta', 'data-campo': 'cuenta' }, lista);
+  }
+  return el('div', { class: 'linea-gasto' }, cuenta, fechaEnLinea(redibujar), seccionReparto(redibujar));
 }
 
 // Para quién era: 'mi', 'otra' (todo para otra persona) o 'repartir'. Sin elegirlo a mano, se deduce
@@ -438,16 +465,15 @@ function seccionReparto(redibujar) {
   const { texto, deuda, error } = textoPara();
   // Si pagó otra persona, solo interesa mi parte
   const modos = [['mi', 'Para mí'], f.pagador === YO && ['otra', 'Otra persona'], ['repartir', 'Repartir']].filter(Boolean);
-  return el('div', { class: 'reparto-gasto', 'data-reparto': '', 'data-campo': 'para' },
+  const paraQuien = error ? 'Para…' : `Para ${texto.replace(/^Mí(?= |,|$)/, 'mí')}`;
+  return el('div', { class: 'reparto-gasto', 'data-reparto': '' },
     el('button', {
-      type: 'button', class: 'boton-reparto', 'aria-expanded': String(abierto),
+      type: 'button', class: 'boton-reparto', 'data-campo': 'para', 'aria-expanded': String(abierto),
       onclick: () => { f.verReparto = !abierto; actualizarReparto(redibujar); },
     },
-    el('span', { class: 'etiqueta' }, 'Para'),
-    el('span', { class: 'texto-opcion' },
-      el('span', { class: error ? 'error' : null }, texto),
-      deuda && el('span', { class: 'suave' }, deuda)),
-    chevron(abierto)),
+    el('span', { class: 'quien' }, paraQuien),
+    chevron(abierto, true)),
+    (error || deuda) && el('p', { class: error ? 'nota-para error' : 'nota-para suave' }, error ? texto : deuda),
     abierto && el('div', { class: 'reparto-abierto' }, [
       el('div', { class: 'segmentado' }, modos.map(([valor, nombre]) => el('button', { type: 'button',
         class: modo === valor ? 'activo' : null, 'aria-pressed': String(modo === valor),
@@ -532,8 +558,7 @@ function formGasto(redibujar) {
     categoriasDe('gasto', cuentaEn, redibujar, alElegir),
     el('section', { class: 'tarjeta filas-gasto' },
       filasPago(redibujar),
-      selectorFecha(redibujar),
-      seccionReparto(redibujar)),
+      lineaDeGasto(redibujar)),
     detalleYPorHacer(redibujar),
   ];
 }
@@ -558,6 +583,7 @@ function queEntra(redibujar) {
   if (original || f.resuelve) return null;
   const elegir = (tipo) => () => {
     if (f.tipo === tipo) return;
+    if (f.tipo === 'prestamo') soltarSugerido();
     f.tipo = tipo;
     if (tipo === 'prestamo' && !f.quienPresto) f.quienPresto = ultimaPersona();
     f.categoria = null;
@@ -585,6 +611,24 @@ function formIngreso(redibujar) {
 
 const personaDeposito = () => (f.quienPresto && f.quienPresto !== NUEVA ? f.quienPresto : null);
 
+// «Me pasó plata» parte con lo que hay para pedirle (o lo que te debe). Si escribiste un monto, no se toca
+function sugerirMonto() {
+  if (f.monto !== '' && f.monto !== f.montoSugerido) return;
+  const persona = personaDeposito();
+  let total = 0;
+  if (persona) total = paraPedirle(d, persona, hoy())?.total ?? saldoPersona(d, persona);
+  f.montoSugerido = total > 0 ? String(total) : '';
+  f.monto = f.montoSugerido;
+}
+
+const montoSinTocar = () => Boolean(f.montoSugerido) && f.monto === f.montoSugerido;
+
+// Al salir de «De una persona», el monto que puso la app no pasa a otro tipo
+const soltarSugerido = () => {
+  if (montoSinTocar()) f.monto = '';
+  f.montoSugerido = '';
+};
+
 // Qué puede cubrir y qué está marcado. Lo por recibir que no es suyo se muestra solo si se pide
 function estadoDeposito() {
   const persona = personaDeposito();
@@ -594,7 +638,10 @@ function estadoDeposito() {
   const posibles = conOtros ? todos : suyos;
   const hayOtros = todos.length > suyos.length;
   const monto = parseMonto(f.monto);
-  const marcados = f.cubre ? f.cubre.filter((k) => posibles.some((x) => x.clave === k)) : proponer(suyos, monto); // lo que no es suyo, solo lo marca ella
+  // Con el monto que puso la app se marca solo lo que está en ese total (no lo que solo la nombra en el título)
+  const delTotal = montoSinTocar() ? suyos.filter((x) => x.clave === DEUDA ||
+    d.planificados.find((p) => p.id === x.clave)?.persona_id === persona) : suyos;
+  const marcados = f.cubre ? f.cubre.filter((k) => posibles.some((x) => x.clave === k)) : proponer(delTotal, monto); // lo que no es suyo, solo lo marca ella
   return { persona, posibles, marcados, monto, conOtros, hayOtros };
 }
 
@@ -628,7 +675,12 @@ function formDePersona(redibujar) {
   return [
     el('section', { class: 'tarjeta filas-gasto' },
       el('div', { 'data-campo': 'persona' },
-        fila('De', selector(f, 'quienPresto', opciones, () => { f.cubre = null; f.verOtrosEsperados = null; redibujar(); })),
+        fila('De', selector(f, 'quienPresto', opciones, () => {
+          f.cubre = null;
+          f.verOtrosEsperados = null;
+          sugerirMonto();
+          redibujar();
+        })),
         f.quienPresto === NUEVA && fila('Nombre', inputTexto(f, 'nombrePrestamo'))),
       marcable('cuenta', fila('Cuenta', selector(f, 'cuentaIngreso', opcionesDeCuenta('cuentaIngreso')))),
       selectorFecha(redibujar)),
@@ -1359,7 +1411,7 @@ const fotoDelFormulario = () => {
 export function haySinGuardar() {
   if (!f || guardadoYa || !contenedor?.isConnected || fotoAlAbrir === null) return false;
   if (original || f.editaPorVenir || f.resuelve) return fotoDelFormulario() !== fotoAlAbrir;
-  return !/^[0.]*$/.test(f.monto) || f.nota !== '' || f.pendiente !== '';
+  return (!/^[0.]*$/.test(f.monto) && !montoSinTocar()) || f.nota !== '' || f.pendiente !== '';
 }
 
 // ¿El formulario abierto es un gasto o ingreso nuevo? Solo ese tiene un borrador propio (la misma regla de anotarBorrador).
@@ -1494,6 +1546,7 @@ function dibujar(c) {
   const pestanaActiva = f.cuando === 'por_venir' ? 'por_venir' : f.tipo === 'prestamo' ? 'ingreso' : f.tipo;
   // Al cambiar de tipo, lo que dependía del anterior no se arrastra
   const cambiarTipo = (tipo) => {
+    if (f.tipo === 'prestamo') soltarSugerido();
     f.tipo = tipo;
     f.categoria = null;
     f.planificado = '';
@@ -1715,6 +1768,7 @@ export function abrirRegistrar(c, datos, opciones = {}) {
     if (opciones.de && nombrePersona(opciones.de)) {
       f.tipo = 'prestamo';
       f.quienPresto = opciones.de;
+      sugerirMonto();
     }
     if (opciones.resolver || opciones.editarPorVenir) {
       // Se vuelve a Pendientes, o a «Empezar el mes» si desde ahí se llegó (también pasando por «Editar»)

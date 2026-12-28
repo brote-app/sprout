@@ -23,7 +23,7 @@
   --color-superficie: #ffffff;
   --color-borde: #f5e1e8;
   --sombra-tarjeta: 0 2px 0 #f5e1e8;
-  --cielo: linear-gradient(180deg, #dff0dd 0px, #eef7ea 240px, #fffafb 600px);
+  --cielo: linear-gradient(180deg, #e2f6d6 0px, #eefae8 240px, #fffafb 600px);
 
   /* Texto */
   --color-texto: #2e3a2a;
@@ -31,7 +31,7 @@
   --color-enlace: #2b731c;            /* 5:1 sobre el cielo */
 
   /* Verde brote */
-  --color-brote: #6aa85c;            /* barra de avance, íconos */
+  --color-brote: #66b344;            /* barra de avance, íconos */
   --color-hoja: #e2f6d6;             /* fondos verdes suaves */
   --color-acento: #8ed66b;           /* botón principal */
   --color-acento-texto: #1f3a1b;
@@ -45,7 +45,7 @@
   --color-rosa-texto: #8a4a63;       /* texto sobre rosado (contraste suficiente) */
 
   /* Montos */
-  --color-positivo: #47803a;
+  --color-positivo: #2b731c;
   --color-negativo: #b23a5e;
 
   /* Tipografía */
@@ -4266,4 +4266,320 @@ body:has(#app > .inicio)::before {
 .comparar-cuenta h3 {
   margin: 1rem 0 0;
   font-size: 1rem;
+}
+
+/* =========================================================
+   Letra: niveles claros (27-dic-2026)
+   Para volver atrás: borra desde aquí hasta el final.
+   ========================================================= */
+
+/* 1. Título de pantalla */
+h1 {
+  font-size: 1.5rem;
+  font-weight: 800;
+}
+
+/* 2. Un solo estilo de título de sección, sin mayúsculas */
+.titulo-grupo,
+.fila-abrible.titulo-grupo,
+.titulo-bloque {
+  font-family: var(--fuente-titulos);
+  font-size: var(--texto-m);
+  font-weight: 800;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--color-texto);
+}
+
+/* 3. Cifras clave */
+.cifra-libre,
+.numero-medio {
+  font-size: 1.375rem;
+  font-weight: 800;
+}
+
+/* 4. Nombre de cada fila */
+.texto-mov > span:first-child,
+.fila-pendiente-nueva .texto-opcion > span:first-child {
+  font-weight: 600;
+}
+
+/* 5. Texto secundario a 13 px. Avisos, errores, botones y enlaces siguen en 14 */
+.suave.detalle,
+.texto-mov .detalle,
+.fila-pendiente .detalle,
+.texto-mas .detalle,
+.opcion-personaje .detalle,
+.titulo-dia,
+.total-dia,
+.texto-opcion .suave,
+.opcion-dialogo .suave,
+.boton-reparto .texto-opcion .suave,
+.detalle-cuenta,
+.cuenta-calculo,
+.avance-meta,
+.tarjeta .linea-plan.libre-estimado,
+.tarjeta .nota-vista,
+.tarjeta .nota-seccion,
+.hoja .nota-seccion,
+.monto-plan-inicial .suave,
+.nota-resto,
+.nota-flor,
+.pie-actualizacion {
+  font-size: var(--texto-xs);
+}
+
+/* El libre estimado acompaña a Libre: no compite con las cifras principales */
+.tarjeta .linea-plan.libre-estimado .cifra-libre {
+  font-size: var(--texto-xs);
+  font-weight: 700;
+}
+
+/* =========================================================
+   Lo elegido: borde y verde suave (27-dic-2026).
+   El relleno verde queda para la acción principal.
+   Para volver atrás: borra desde aquí hasta el final
+   ========================================================= */
+.segmentado button.activo,
+.chips-categorias .chip.activo,
+.categoria.activa,
+.opcion-personaje.activa,
+.opcion-lista[aria-pressed='true'] {
+  background: var(--color-hoja);
+  border-color: transparent;
+  color: var(--color-acento-texto);
+  /* #4e9c33: 3,4:1 sobre blanco; --color-brote solo llega a 2,6:1 */
+  box-shadow: inset 0 0 0 2px #4e9c33;
+  font-weight: 800;
+}
+
+/* =========================================================
+   Formas menos redondas (27-dic-2026).
+   Para volver atrás: borra desde aquí hasta el final
+   ========================================================= */
+:root {
+  --radio: 10px;         /* tarjetas */
+  --radio-campo: 12px;   /* campos y botones chicos */
+  --radio-pill: 14px;    /* botones, chips y selectores */
+}
+
+/* =========================================================
+   Borde de campos en gris malva (27-dic-2026): 3,3:1 sobre blanco.
+   Para volver atrás: borra desde aquí hasta el final
+   ========================================================= */
+:root {
+  --color-borde-campo: #958a8f;
+}
+
+/* =========================================================
+   «Ocultar montos» a la derecha del título (27-dic-2026).
+   Para volver atrás: borra desde aquí hasta el final
+   ========================================================= */
+h1 + .enlace-montos {
+  display: block;
+  width: max-content;
+  margin: -2.35rem 0 1.25rem auto;
+}
+
+h1:not(.titulo-plata) + .enlace-montos {
+  margin-top: -2.6rem;
+}
+
+/* =========================================================
+   Inicio: plantita más grande al centro y «¿Me alcanza?» abajo (27-dic-2026).
+   La plantita se achica (hasta los 170 px de antes) si falta alto.
+   Para volver atrás: borra desde aquí hasta el final
+   ========================================================= */
+.inicio::before {
+  display: none;
+}
+
+.inicio > .flor-inicio {
+  flex: 1 1 0;
+  justify-content: center;
+  min-height: 210px;
+}
+
+.flor-inicio > div:first-child {
+  flex: 1 1 0;
+  align-self: stretch;
+  min-height: 170px;
+  max-height: 270px;
+}
+
+.flor-inicio > div:first-child svg.personaje {
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+/* Inicio: si lo último es un aviso, el «+» de la barra no lo tapa */
+.inicio > div:last-child > .aviso-inicio:last-child {
+  margin-bottom: 1.75rem;
+}
+
+/* =========================================================
+   Pendientes y cierre: nombre y monto arriba, detalle a todo el ancho (27-dic-2026).
+   Para volver atrás: borra desde aquí hasta el final
+   ========================================================= */
+.fila-pendiente-nueva {
+  row-gap: 0;
+  align-content: center;
+}
+
+.fila-pendiente-nueva .texto-opcion {
+  display: contents;
+}
+
+.fila-pendiente-nueva .texto-opcion > span:first-child {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.fila-pendiente-nueva .monto-linea {
+  grid-area: 1 / 2;
+}
+
+.fila-pendiente-nueva .texto-opcion > span:nth-child(2) {
+  grid-area: 2 / 1 / 3 / 3;
+}
+
+.fila-pendiente-nueva .chevron {
+  grid-area: 1 / 3 / 3 / 4;
+  align-self: center;
+}
+
+/* =========================================================
+   Revisión de cierre, ventanas y Por hacer (27-12-2026, noche)
+   Para volver atrás: borra desde aquí hasta el final.
+   ========================================================= */
+
+/* Lo que viene: el nombre del grupo manda y lo suyo va con sangría y más liviano */
+.fila-viene > span:first-child {
+  font-size: var(--texto-m);
+  font-weight: 700;
+}
+
+.lista-viene {
+  padding-left: var(--esp-4);
+}
+
+.lista-viene .fila-pendiente-nueva {
+  font-size: var(--texto-s);
+}
+
+/* Ventanas: foco del teclado en verde (antes, borde negro) y aire bajo el selector */
+dialog button:focus-visible {
+  outline: 2px solid var(--color-acento-sombra);
+  outline-offset: 2px;
+}
+
+dialog .segmentado {
+  margin-bottom: var(--esp-4);
+}
+
+/* Las notas con casilla, alineadas con las demás filas de Por hacer */
+.fila-pendiente.fila-nota {
+  align-items: center;
+  gap: var(--esp-3);
+  min-height: 52px;
+  margin: 0;
+  padding-block: var(--esp-2);
+}
+
+.fila-nota input[type='checkbox'] {
+  margin: 0;
+}
+
+/* Movimientos: «Ocultar montos» y «Seleccionar» separados de las flechas del mes */
+.acciones-movimientos {
+  margin-top: var(--esp-4);
+}
+
+/* Registrar → Gasto: cuenta, fecha y «Para» en una línea. Lo que se abre, abajo y a todo el ancho */
+.linea-gasto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--esp-2);
+  padding-block: var(--esp-2);
+}
+
+.linea-gasto .en-linea,
+.linea-gasto .reparto-gasto {
+  display: contents;
+}
+
+.linea-gasto select,
+.linea-gasto .boton-reparto {
+  min-width: 0;
+  height: 44px;
+  text-overflow: ellipsis;
+}
+
+.linea-gasto select {
+  padding-block: 0;
+  padding-inline: var(--esp-2) var(--esp-1);
+}
+
+.linea-gasto .en-linea-cuenta select {
+  flex: 1 1 0;
+  width: auto;
+}
+
+.linea-gasto .en-linea-fecha select {
+  flex: 0 0 5rem;
+  width: auto;
+}
+
+/* Si pagó otra persona no hay cuenta: la fecha usa ese lugar */
+.linea-gasto:not(:has(.en-linea-cuenta)) .en-linea-fecha select {
+  flex: 1 1 0;
+}
+
+.linea-gasto .boton-reparto {
+  display: flex;
+  min-height: 0;
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 45%;
+  justify-content: space-between;
+  gap: var(--esp-1);
+  padding: 0 var(--esp-2);
+  border: 1px solid var(--color-borde-campo);
+  border-radius: var(--radio-campo);
+  background: var(--color-fondo);
+}
+
+.linea-gasto .quien {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.linea-gasto input[type='date'] {
+  order: 1;
+  flex: 1 1 100%;
+  margin-top: var(--esp-2);
+}
+
+.linea-gasto .nota-para {
+  order: 2;
+  flex: 1 1 100%;
+  margin: var(--esp-2) 0 0;
+  font-size: var(--texto-s);
+  text-align: right;
+}
+
+.linea-gasto .reparto-abierto {
+  order: 3;
+  flex: 1 1 100%;
+  margin-top: var(--esp-2);
+}
+
+.linea-gasto .con-error select,
+.linea-gasto .con-error input,
+.linea-gasto .boton-reparto.con-error {
+  border-color: var(--color-negativo);
 }

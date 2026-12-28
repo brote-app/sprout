@@ -402,7 +402,7 @@ export async function renderCierrePlan(c, [sub, id] = []) {
   function queViene(hoyF, hasta) {
     const viene = loQueViene(d, hoyF, hasta);
     const total = (xs) => xs.reduce((s, x) => s + x.monto, 0);
-    const lista = (porPagar, porRecibir, antes) => el('ul', { class: 'lista-pendientes' }, ...[
+    const lista = (porPagar, porRecibir, antes) => el('ul', { class: 'lista-pendientes lista-viene' }, ...[
       antes,
       ...porPagar.map((p) => filaQueViene(p, 'Por pagar', hoyF)),
       ...porRecibir.map((p) => filaQueViene(p, 'Por recibir', hoyF)),

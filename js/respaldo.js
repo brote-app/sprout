@@ -210,7 +210,7 @@ function confirmarRestaurar(fecha, hayDatos, delRespaldo, deAhora) {
         onclick: () => exportarConAviso(zona) }, 'Exportar lo de ahora'),
       zona,
       el('div', { class: 'botones-acciones' },
-        el('button', { type: 'button', class: 'boton', onclick: () => cerrar(false) }, 'Cancelar'),
+        el('button', { type: 'button', class: 'boton secundario', onclick: () => cerrar(false) }, 'Cancelar'),
         el('button', { type: 'button', class: `boton secundario${hayDatos ? ' peligro' : ''}`,
           onclick: () => cerrar(true) }, hayDatos ? 'Reemplazar' : 'Restaurar')));
     dialogo.addEventListener('cancel', (e) => {

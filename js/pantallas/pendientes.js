@@ -320,6 +320,15 @@ function filaDeHacer(d, p, hoyF, horizonte) {
     : filaConAccion(p.nombre, '', detalle, () => abrirTramite(d, p));
 }
 
+function filaDeNota(c, d, m, hoyF) {
+  return el('li', {},
+    el('label', { class: 'check fila-pendiente fila-nota' },
+      el('input', { type: 'checkbox', onchange: (e) => marcarNota(c, m, e.target) }),
+      el('span', { class: 'texto-opcion' }, el('span', {}, m.pendiente),
+        el('span', { class: 'suave' }, [d.categorias.find((x) => x.id === m.categoria_id)?.nombre ?? NOMBRES_SIN_CATEGORIA[m.tipo],
+          fechaCorta(m.fecha, hoyF)].filter(Boolean).join(' · ')))));
+}
+
 export async function renderPendientes(c) {
   const d = await cargarDatos();
   const hoyF = hoy();
@@ -370,17 +379,13 @@ export async function renderPendientes(c) {
     const cuantosHacer = (porApartar > 0 ? 1 : 0) + hacerAlDia.length + notas.length;
     const porHacer = () => el('div', {},
       cuantosHacer === 0 && el('p', { class: 'suave' }, 'Nada por hacer'),
-      cuantosHacer > 0 && arrastrable(el('ul', { class: 'lista-pendientes' }, ...[
-        porApartar > 0 && filaConAccion('Apartar ahorro del mes', clp(porApartar), 'Falta por apartar',
-          () => formAhorro(d, hoy(), { retirar: false }, recargar)),
-        ...ordenar(hacerAlDia).map((p) => marcarArrastrable(filaDeHacer(d, p, hoyF, hacer.horizonte), p)),
-        ...notas.map((m) => el('li', {},
-          el('label', { class: 'check fila-pendiente' },
-            el('input', { type: 'checkbox', onchange: (e) => marcarNota(c, m, e.target) }),
-            el('span', { class: 'texto-opcion' }, el('span', {}, m.pendiente),
-              el('span', { class: 'suave' }, [d.categorias.find((x) => x.id === m.categoria_id)?.nombre ?? NOMBRES_SIN_CATEGORIA[m.tipo],
-                fechaCorta(m.fecha, hoyF)].filter(Boolean).join(' · ')))))),
-      ].filter(Boolean))),
+      // Todo lo de Por hacer se ordena junto: el ahorro por apartar, los traspasos, los trámites y las notas
+      cuantosHacer > 0 && arrastrable(el('ul', { class: 'lista-pendientes' }, ordenar([
+        porApartar > 0 && { id: 'apartar-ahorro', fila: () => filaConAccion('Apartar ahorro del mes', clp(porApartar),
+          'Falta por apartar', () => formAhorro(d, hoy(), { retirar: false }, recargar)) },
+        ...hacerAlDia.map((p) => ({ id: p.id, grupo_id: p.grupo_id, fila: () => filaDeHacer(d, p, hoyF, hacer.horizonte) })),
+        ...notas.map((m) => ({ id: m.id, fila: () => filaDeNota(c, d, m, hoyF) })),
+      ].filter(Boolean)).map((x) => marcarArrastrable(x.fila(), x)))),
       hacer.despues.length > 0 && el('div', { class: 'mas-adelante' },
         plegable('adelanteHacer', `Más adelante (${hacer.despues.length})`, () => el('div', {},
           el('p', { class: 'suave nota-seccion' }, 'Todavía no cuenta'),

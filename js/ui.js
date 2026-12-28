@@ -39,7 +39,7 @@ let montosOcultos = (() => {
 // alCambiar: cómo volver a dibujar la pantalla. Sin él, se recarga la ruta (una pantalla que guarda estado
 // que se pierde al recargar, como la compra de Mi plata, tiene que dibujarse a sí misma)
 export function botonMontos(alCambiar = null) {
-  return el('button', { type: 'button', class: 'enlace', onclick: () => {
+  return el('button', { type: 'button', class: 'enlace enlace-montos', onclick: () => {
     montosOcultos = !montosOcultos;
     try {
       if (montosOcultos) localStorage.setItem(CLAVE_MONTOS, '1');
@@ -268,6 +268,9 @@ let contadorDialogos = 0;
 // Un identificador nuevo para el título de un diálogo: así el lector de pantalla lo anuncia por su nombre
 export const idDialogo = () => `titulo-dialogo-${++contadorDialogos}`;
 
+// En rojo solo lo que borra o deshace algo
+const PELIGROSAS = ['Descartar', 'Eliminar', 'Deshacer', 'Reabrir', 'Desconectar'];
+
 export function confirmar(texto, aceptar = 'Aceptar') {
   return new Promise((resolve) => {
     const alSalir = () => cerrar(false);
@@ -282,8 +285,9 @@ export function confirmar(texto, aceptar = 'Aceptar') {
     const dialogo = el('dialog', { class: 'dialogo-confirmar', 'aria-labelledby': idTexto },
       el('p', { id: idTexto }, texto),
       el('div', { class: 'botones-acciones' },
-        el('button', { type: 'button', class: 'boton', onclick: () => cerrar(false) }, 'Cancelar'),
-        el('button', { type: 'button', class: 'boton secundario peligro', onclick: () => cerrar(true) }, aceptar)));
+        el('button', { type: 'button', class: 'boton secundario', onclick: () => cerrar(false) }, 'Cancelar'),
+        el('button', { type: 'button', class: PELIGROSAS.includes(aceptar) ? 'boton secundario peligro' : 'boton',
+          onclick: () => cerrar(true) }, aceptar)));
     // Escape o el botón "atrás" del celular: cuenta como Cancelar
     dialogo.addEventListener('cancel', (e) => {
       e.preventDefault();
@@ -313,7 +317,8 @@ export function preguntar(titulo, opciones, extra, cancelar = 'Cancelar') {
         type: 'button', class: 'opcion-dialogo', onclick: () => cerrar(o.valor),
       }, el('span', {}, o.texto), o.detalle && el('span', { class: 'suave' }, o.detalle)))),
       extra,
-      el('button', { type: 'button', class: 'enlace enlace-agregar', onclick: () => cerrar(null) }, cancelar));
+      el('div', { class: 'botones-acciones' },
+        el('button', { type: 'button', class: 'boton secundario', onclick: () => cerrar(null) }, cancelar)));
     dialogo.addEventListener('cancel', (e) => {
       e.preventDefault();
       cerrar(null);
